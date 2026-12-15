@@ -1,0 +1,287 @@
+// Company database schema. The SAME schema is applied to both company databases
+// (Angalamman, Bhagavathi). One PrismaClient per company is chosen per request.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/company"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Region {
+  PRIMARY
+  SECONDARY
+  THIRD
+}
+
+enum TaxMode {
+  CGST_SGST
+  IGST
+  EXEMPT
+}
+
+enum PartyCategory {
+  BUYER
+  SELLER
+}
+
+enum DrCr {
+  DR
+  CR
+}
+
+enum ItemType {
+  FINISHED
+  RAW
+  TRADING
+}
+
+enum DocType {
+  SALE_GST
+  SALE_EXPORT
+  SALE_HARDWARE
+  ESTIMATE
+  QUOTATION
+  SALES_ORDER
+  DELIVERY_CHALLAN
+  SALE_RETURN
+  PURCHASE
+  PURCHASE_RETURN
+  PURCHASE_ORDER
+  INWARD
+  RECEIPT
+  PAYMENT
+  JOURNAL
+  CONTRA
+  DEBIT_NOTE
+  CREDIT_NOTE
+  PRODUCTION
+}
+
+enum StockSource {
+  OPENING
+  SALE
+  SALE_RETURN
+  PURCHASE
+  PURCHASE_RETURN
+  PRODUCTION_IN
+  PRODUCTION_OUT
+  ADJUSTMENT
+}
+
+model CompanyProfile {
+  id           Int      @id @default(1)
+  code         String   @unique
+  name         String
+  addressLines String[]
+  email        String?
+  phones       String[]
+  gstin        String?
+  stateCode    String   @default("33")
+  bankName     String?
+  bankAccount  String?
+  bankIfsc     String?
+  bankBranch   String?
+  terms        String?
+  logoDataUrl  String?
+  chipColor    String
+  updatedAt    DateTime @updatedAt
+}
+
+model FinancialYear {
+  id        String   @id @default(uuid()) @db.Uuid
+  label     String   @unique
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  isCurrent Boolean  @default(false)
+  isClosed  Boolean  @default(false)
+
+  numberSeries   NumberSeries[]
+  openingBalance LedgerOpeningBalance[]
+  stockMovements StockMovement[]
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+/// One row per (document type, financial year). Allocated with SELECT ... FOR UPDATE at save time.
+model NumberSeries {
+  id              String        @id @default(uuid()) @db.Uuid
+  docType         DocType
+  financialYearId String        @db.Uuid
+  financialYear   FinancialYear @relation(fields: [financialYearId], references: [id])
+  prefix          String        @default("")
+  format          String        @default("{number}/{fy}")
+  padding         Int           @default(0)
+  nextNumber      Int           @default(1)
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([docType, financialYearId])
+}
+
+model State {
+  code    String  @id
+  name    String
+  isIndia Boolean @default(true)
+}
+
+/// Region -> tax mode mapping. Config table (pending CA confirmation, Q-07).
+model RegionTaxRule {
+  region    Region  @id
+  taxMode   TaxMode
+  notes     String?
+  updatedAt DateTime @updatedAt
+}
+
+model TaxRate {
+  id       String  @id @default(uuid()) @db.Uuid
+  percent  Decimal @unique @db.Decimal(5, 2)
+  label    String
+  isActive Boolean @default(true)
+}
+
+model Unit {
+  id    String @id @default(uuid()) @db.Uuid
+  code  String @unique
+  name  String
+  items Item[]
+}
+
+model ItemGroup {
+  id    String @id @default(uuid()) @db.Uuid
+  name  String @unique
+  items Item[]
+}
+
+model Area {
+  id      String   @id @default(uuid()) @db.Uuid
+  name    String   @unique
+  ledgers Ledger[]
+}
+
+model PriceList {
+  id      String   @id @default(uuid()) @db.Uuid
+  name    String   @unique
+  ledgers Ledger[]
+}
+
+model Ledger {
+  id                String        @id @default(uuid()) @db.Uuid
+  name              String        @unique
+  category          PartyCategory
+  region            Region
+  addressLine1      String
+  addressLine2      String?
+  addressLine3      String?
+  addressLine4      String?
+  city              String?
+  pin               String?
+  stateCode         String?
+  country           String        @default("India")
+  gstin             String?
+  mobile            String
+  whatsappNumber    String?
+  whatsappConsent   Boolean       @default(false)
+  doNotRemind       Boolean       @default(false)
+  preferredLanguage String        @default("EN")
+  email             String?
+  creditDays        Int?
+  creditLimit       Decimal?      @db.Decimal(14, 2)
+  areaId            String?       @db.Uuid
+  area              Area?         @relation(fields: [areaId], references: [id])
+  priceListId       String?       @db.Uuid
+  priceList         PriceList?    @relation(fields: [priceListId], references: [id])
+  isActive          Boolean       @default(true)
+  /// Set once any transaction references the ledger; used rows can only be deactivated.
+  hasTransactions   Boolean       @default(false)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  openingBalances LedgerOpeningBalance[]
+
+  @@index([gstin])
+  @@index([isActive])
+}
+
+model LedgerOpeningBalance {
+  id              String        @id @default(uuid()) @db.Uuid
+  ledgerId        String        @db.Uuid
+  ledger          Ledger        @relation(fields: [ledgerId], references: [id])
+  financialYearId String        @db.Uuid
+  financialYear   FinancialYear @relation(fields: [financialYearId], references: [id])
+  amount          Decimal       @db.Decimal(14, 2)
+  type            DrCr
+
+  @@unique([ledgerId, financialYearId])
+}
+
+model Item {
+  id              String    @id @default(uuid()) @db.Uuid
+  code            String    @unique
+  name            String
+  printName       String?
+  itemType        ItemType
+  unitId          String    @db.Uuid
+  unit            Unit      @relation(fields: [unitId], references: [id])
+  groupId         String?   @db.Uuid
+  group           ItemGroup? @relation(fields: [groupId], references: [id])
+  hsn             String
+  gstPercent      Decimal   @db.Decimal(5, 2)
+  purchaseRate    Decimal   @default(0) @db.Decimal(14, 2)
+  costRate        Decimal   @default(0) @db.Decimal(14, 2)
+  saleRate        Decimal   @default(0) @db.Decimal(14, 2)
+  mrp             Decimal   @default(0) @db.Decimal(14, 2)
+  minStock        Decimal   @default(0) @db.Decimal(14, 3)
+  packing         String?
+  isActive        Boolean   @default(true)
+  hasTransactions Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  stockMovements StockMovement[]
+
+  @@index([name])
+  @@index([isActive])
+  @@index([updatedAt])
+}
+
+/// Movement-based stock. Quantity is signed (+ in, - out). Everything reconciles from here.
+model StockMovement {
+  id              String        @id @default(uuid()) @db.Uuid
+  itemId          String        @db.Uuid
+  item            Item          @relation(fields: [itemId], references: [id])
+  date            DateTime      @db.Date
+  financialYearId String        @db.Uuid
+  financialYear   FinancialYear @relation(fields: [financialYearId], references: [id])
+  qty             Decimal       @db.Decimal(14, 3)
+  rate            Decimal       @default(0) @db.Decimal(14, 2)
+  sourceType      StockSource
+  sourceId        String?
+  note            String?
+  createdAt       DateTime      @default(now())
+
+  @@index([itemId, date])
+  @@index([sourceType, sourceId])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  entity    String
+  entityId  String
+  action    String
+  staffName String?
+  reason    String?
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}

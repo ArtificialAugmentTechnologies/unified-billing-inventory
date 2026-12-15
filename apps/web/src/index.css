@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy: #1E1B3A;
+  --color-accent: #F2541B;
+  --color-accent-link: #C93D0E;
+  --color-bg: #F5F0EA;
+  --color-surface: #FFFFFF;
+  --color-zebra: #EFE9E0;
+  --color-border: #E4DDD3;
+  --color-ink: #1E1B3A;
+  --color-muted: #5B5870;
+  --color-success: #1F8F5F;
+  --color-warning: #D98E04;
+  --color-danger: #C8372D;
+  --color-info: #2F6FDE;
+  --color-angalamman: #3B5BDB;
+  --color-bhagavathi: #0F8B8D;
+
+  --font-sans: "Inter", "Noto Sans Tamil", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+  }
+
+  /* Visible keyboard-first focus rings (WCAG AA) */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}

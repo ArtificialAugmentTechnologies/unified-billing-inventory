@@ -1,0 +1,53 @@
+{
+  "name": "@ubi/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:dev": "tsx scripts/dev-db.ts",
+    "prisma:generate": "prisma generate --schema prisma/company/schema.prisma && prisma generate --schema prisma/system/schema.prisma",
+    "migrate:dev": "tsx scripts/migrate.ts dev",
+    "migrate:deploy": "tsx scripts/migrate.ts deploy",
+    "seed": "tsx scripts/seed.ts",
+    "create-admin": "tsx scripts/create-admin.ts"
+  },
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "7",
+    "@prisma/client": "6",
+    "@ubi/shared": "workspace:^",
+    "argon2": "^0.45.3",
+    "cookie-parser": "^1.4.7",
+    "decimal.js": "^10.6.0",
+    "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "multer": "^2.5.0",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "swagger-ui-express": "^5.0.1",
+    "zod": "3"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "@types/swagger-ui-express": "^4.1.8",
+    "embedded-postgres": "19.0.0-beta.20",
+    "pg": "^8.23.1",
+    "prisma": "6",
+    "supertest": "^7.3.2",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.16",
+    "vitest": "^5.1.2"
+  }
+}
