@@ -17,6 +17,7 @@ const InventoryPage = React.lazy(() => import('./features/InventoryProductionPag
 const ProductionPage = React.lazy(() => import('./features/InventoryProductionPage').then((m) => ({ default: m.ProductionPage })));
 const VouchersPage = React.lazy(() => import('./features/VouchersPage').then((m) => ({ default: m.VouchersPage })));
 const ReportsPage = React.lazy(() => import('./features/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const PastBillsPage = React.lazy(() => import('./features/PastBillsPage').then((m) => ({ default: m.PastBillsPage })));
 const RemindersPage = React.lazy(() => import('./features/RemindersPage').then((m) => ({ default: m.RemindersPage })));
 const MastersPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.MastersPage })));
 const TaxConfigPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.TaxConfigPage })));
@@ -82,6 +83,7 @@ export function App() {
             <Route path="/production" element={<ProductionPage />} />
             <Route path="/vouchers" element={<VouchersPage />} />
             <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/past-bills" element={<PastBillsPage />} />
             <Route path="/reminders" element={<RemindersPage />} />
             <Route path="/ledgers" element={<LedgersPage />} />
             <Route path="/ledgers/new" element={<LedgersPage initialNew />} />

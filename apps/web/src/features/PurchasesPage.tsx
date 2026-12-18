@@ -87,6 +87,8 @@ export function PurchasesPage() {
   const [allSuppliersRecent, setAllSuppliersRecent] = React.useState(false);
   const [filterPartyId, setFilterPartyId] = React.useState('');
   const [paymentStatus, setPaymentStatus] = React.useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
+  const [from, setFrom] = React.useState('');
+  const [to, setTo] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [err, setErr] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -95,11 +97,13 @@ export function PurchasesPage() {
   const [cancelReason, setCancelReason] = React.useState('');
 
   const listQ = useQuery({
-    queryKey: ['purchases', filterPartyId, paymentStatus, page],
+    queryKey: ['purchases', filterPartyId, paymentStatus, from, to, page],
     queryFn: () => {
       const p = new URLSearchParams({ page: String(page), pageSize: '50' });
       if (filterPartyId) p.set('partyId', filterPartyId);
       if (paymentStatus !== 'ALL') p.set('paymentStatus', paymentStatus);
+      if (from) p.set('from', from);
+      if (to) p.set('to', to);
       return apiFetch<{
         items: PurchaseDto[];
         total: number;
@@ -110,7 +114,7 @@ export function PurchasesPage() {
 
   React.useEffect(() => {
     setPage(1);
-  }, [filterPartyId, paymentStatus]);
+  }, [filterPartyId, paymentStatus, from, to]);
 
   const focusedItemId = lines[focusedRowIdx]?.itemId ?? '';
   const recentPurchaseQ = useQuery({
@@ -326,6 +330,13 @@ export function PurchasesPage() {
             <option value="OUTSTANDING">Outstanding</option>
             <option value="PAID">Paid</option>
           </Select>
+          <Input label="From Date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Input label="To Date" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          {(from || to) && (
+            <div className="flex items-end">
+              <Button size="sm" variant="ghost" onClick={() => { setFrom(''); setTo(''); }}>Clear</Button>
+            </div>
+          )}
         </div>
         <div className="h-[calc(100dvh-295px)] min-h-[260px] overflow-x-auto overflow-y-auto border-t border-border">
           <table className="w-full border-collapse text-sm">

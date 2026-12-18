@@ -153,22 +153,40 @@ export function stockProductionRoutes(): Router {
         include: { finishedItem: { include: { unit: true } }, inputs: { include: { rawItem: { include: { unit: true } } } } },
       });
       res.json({
-        items: rows.map((p) => ({
-          id: p.id,
-          prodNumber: p.prodNumber,
-          date: p.date.toISOString().slice(0, 10),
-          finishedItemId: p.finishedItemId,
-          finishedItemName: p.finishedItem.name,
-          unit: p.finishedItem.unit.code,
-          qtyProduced: p.qtyProduced.toFixed(3),
-          note: p.note,
-          inputs: p.inputs.map((i) => ({
-            rawItemId: i.rawItemId,
-            rawItemName: i.rawItem.name,
-            unit: i.rawItem.unit.code,
-            qtyConsumed: i.qtyConsumed.toFixed(3),
-          })),
-        })),
+        items: rows.map((p) => {
+          let totalCost = new Decimal(0);
+          const inputs = p.inputs.map((i) => {
+            const unitCost = new Decimal(i.rawItem.purchaseRate);
+            const lineCost = new Decimal(i.qtyConsumed).times(unitCost);
+            totalCost = totalCost.plus(lineCost);
+            return {
+              rawItemId: i.rawItemId,
+              rawItemCode: i.rawItem.code,
+              rawItemName: i.rawItem.name,
+              unit: i.rawItem.unit.code,
+              qtyConsumed: i.qtyConsumed.toFixed(3),
+              unitCost: unitCost.toFixed(2),
+              lineCost: lineCost.toFixed(2),
+            };
+          });
+          const qtyProd = new Decimal(p.qtyProduced);
+          const unitCostPrice = qtyProd.gt(0) ? totalCost.div(qtyProd) : new Decimal(0);
+          return {
+            id: p.id,
+            prodNumber: p.prodNumber,
+            date: p.date.toISOString().slice(0, 10),
+            finishedItemId: p.finishedItemId,
+            finishedItemCode: p.finishedItem.code,
+            finishedItemName: p.finishedItem.name,
+            unit: p.finishedItem.unit.code,
+            qtyProduced: p.qtyProduced.toFixed(3),
+            saleRate: p.finishedItem.saleRate.toFixed(2),
+            totalMaterialCost: totalCost.toFixed(2),
+            unitCostPrice: unitCostPrice.toFixed(2),
+            note: p.note,
+            inputs,
+          };
+        }),
       });
     },
   });

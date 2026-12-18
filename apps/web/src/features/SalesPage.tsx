@@ -207,6 +207,8 @@ function SalesList({
   const [docType, setDocType] = React.useState('');
   const [partyId, setPartyId] = React.useState('');
   const [paymentStatus, setPaymentStatus] = React.useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
+  const [from, setFrom] = React.useState('');
+  const [to, setTo] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [ledgers, setLedgers] = React.useState<LedgerDto[]>([]);
   const [cancelTarget, setCancelTarget] = React.useState<BillDto | null>(null);
@@ -219,13 +221,15 @@ function SalesList({
   }, [company]);
 
   const listQ = useQuery({
-    queryKey: ['sales', q, docType, partyId, paymentStatus, page],
+    queryKey: ['sales', q, docType, partyId, paymentStatus, from, to, page],
     queryFn: () => {
       const p = new URLSearchParams({ page: String(page), pageSize: '50' });
       if (q.trim()) p.set('q', q.trim());
       if (docType) p.set('docType', docType);
       if (partyId) p.set('partyId', partyId);
       if (paymentStatus !== 'ALL') p.set('paymentStatus', paymentStatus);
+      if (from) p.set('from', from);
+      if (to) p.set('to', to);
       return apiFetch<{
         items: BillDto[];
         total: number;
@@ -236,7 +240,7 @@ function SalesList({
 
   React.useEffect(() => {
     setPage(1);
-  }, [q, docType, partyId, paymentStatus]);
+  }, [q, docType, partyId, paymentStatus, from, to]);
 
   async function doCancel(e: React.FormEvent) {
     e.preventDefault();
@@ -291,6 +295,13 @@ function SalesList({
             <option value="OUTSTANDING">Outstanding</option>
             <option value="PAID">Paid</option>
           </Select>
+          <Input label="From Date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Input label="To Date" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          {(from || to) && (
+            <div className="flex items-end">
+              <Button size="sm" variant="ghost" onClick={() => { setFrom(''); setTo(''); }}>Clear</Button>
+            </div>
+          )}
         </div>
 
         <div className="h-[calc(100dvh-295px)] min-h-[260px] overflow-x-auto overflow-y-auto border-t border-border">

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDate, formatINR, PURCHASE_DOC_TYPES, SALES_DOC_TYPES } from '@ubi/shared';
+import { Decimal, formatDate, formatINR, PURCHASE_DOC_TYPES, SALES_DOC_TYPES } from '@ubi/shared';
 import { Download, Printer } from 'lucide-react';
 import { apiDownload, apiFetch } from '../lib/api';
 import { getCachedLedgers, syncLedgersCache } from '../lib/cache';
@@ -170,6 +170,58 @@ export function ReportsPage() {
             </tbody>
           </table>
         </div>
+
+        {(() => {
+          let totalNet = new Decimal(0);
+          let totalTaxable = new Decimal(0);
+          let totalGst = new Decimal(0);
+          let paidNet = new Decimal(0);
+          let pendingNet = new Decimal(0);
+
+          for (const r of rows) {
+            const rowTotal = r.total !== undefined ? new Decimal(r.total) : r.amount !== undefined ? new Decimal(r.amount) : new Decimal(0);
+            totalNet = totalNet.plus(rowTotal);
+
+            const rowTaxable = r.taxable !== undefined
+              ? new Decimal(r.taxable)
+              : new Decimal(r.gst18Taxable ?? 0)
+                  .plus(r.gst5Taxable ?? 0)
+                  .plus(r.exemptTaxable ?? 0)
+                  .plus(r.otherTaxable ?? 0);
+            totalTaxable = totalTaxable.plus(rowTaxable);
+
+            const rowGst = new Decimal(r.cgst ?? 0).plus(r.sgst ?? 0).plus(r.igst ?? 0);
+            totalGst = totalGst.plus(rowGst);
+
+            if (r.paymentStatus === 'Paid') paidNet = paidNet.plus(rowTotal);
+            else if (r.paymentStatus === 'Pending') pendingNet = pendingNet.plus(rowTotal);
+          }
+
+          return (
+            <div className="mt-3 grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net ({rows.length} rows)</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalNet.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Taxable</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(totalTaxable.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total GST</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalGst.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Paid / Pending</div>
+                <div className="mt-0.5 text-sm font-extrabold tabular-nums">
+                  <span className="text-success">₹ {formatINR(paidNet.toFixed(2))}</span>
+                  <span className="mx-1 text-muted">/</span>
+                  <span className="text-warning">₹ {formatINR(pendingNet.toFixed(2))}</span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </Card>
     </div>
   );

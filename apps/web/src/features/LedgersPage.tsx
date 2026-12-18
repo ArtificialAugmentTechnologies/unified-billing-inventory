@@ -12,7 +12,7 @@ import {
 } from '@tanstack/react-table';
 import { deriveRegion, formatDate, formatINR, ledgerInputSchema } from '@ubi/shared';
 import type { LedgerInput } from '@ubi/shared';
-import { ArrowLeft, Download, Pencil, Plus, Upload } from 'lucide-react';
+import { ArrowLeft, Download, Pencil, Plus, Printer, Upload } from 'lucide-react';
 import { apiDownload, apiFetch } from '../lib/api';
 import { syncLedgersCache } from '../lib/cache';
 import { COUNTRIES } from '../lib/countries';
@@ -602,6 +602,23 @@ export function LedgerActivityPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={async () => {
+              const params = new URLSearchParams();
+              if (fromDate) params.set('from', fromDate);
+              if (toDate) params.set('to', toDate);
+              const qs = params.toString();
+              const res = await fetch(`/api/v1/ledgers/${id}/statement-pdf${qs ? `?${qs}` : ''}`, {
+                credentials: 'include',
+              });
+              const blob = await res.blob();
+              window.open(URL.createObjectURL(blob), '_blank');
+            }}
+          >
+            <Printer className="h-4 w-4" /> Print Statement
+          </Button>
           <Link to={ledger.category === 'SELLER' ? `/purchases?new=1&partyId=${ledger.id}` : `/sales?partyId=${ledger.id}`}>
             <Button size="sm" variant="primary">
               {ledger.category === 'SELLER' ? 'New Purchase' : 'New Sale'}
@@ -751,6 +768,7 @@ export function LedgerActivityPage() {
                 <th className="px-3 py-2 text-right">Total</th>
                 <th className="px-3 py-2 text-right">Pending</th>
                 <th className="px-3 py-2">Status</th>
+                <th className="px-3 py-2 text-right">Print</th>
               </tr>
             </thead>
             <tbody>
@@ -771,11 +789,29 @@ export function LedgerActivityPage() {
                       {b.paymentStatus === 'PAID' ? 'Paid' : 'Pending'}
                     </Badge>
                   </td>
+                  <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={async () => {
+                        const res = await fetch('/api/v1/print/pdf', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          credentials: 'include',
+                          body: JSON.stringify({ billIds: [b.id], paperSize: 'A4', copies: ['Original for Recipient'] }),
+                        });
+                        const blob = await res.blob();
+                        window.open(URL.createObjectURL(blob), '_blank');
+                      }}
+                    >
+                      <Printer className="h-3.5 w-3.5" /> Print
+                    </Button>
+                  </td>
                 </tr>
               ))}
               {bills.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-center text-sm text-muted">
+                  <td colSpan={8} className="px-3 py-6 text-center text-sm text-muted">
                     No bills found for this party yet.
                   </td>
                 </tr>

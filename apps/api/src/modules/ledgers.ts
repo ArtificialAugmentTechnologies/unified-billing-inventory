@@ -11,6 +11,7 @@ import { writeAudit } from '../services/audit';
 import { buildWorkbook, pick, readSheet } from '../services/excel';
 import type { SheetRow } from '../services/excel';
 import { currentFinancialYear } from '../services/financialYear';
+import { renderBillsPdf, renderPartyStatementHtml } from '../services/pdf';
 import { PARTY_CATEGORIES_LIST } from './constants';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -398,7 +399,7 @@ export function ledgerRoutes(): Router {
         };
       });
 
-      res.json({
+      const activityOut = {
         ledger: toDto(ledger, fy.id),
         bills: billDtos,
         itemsSummary: [...itemAgg.values()].map(({ billIds, ...x }) => ({
@@ -407,7 +408,88 @@ export function ledgerRoutes(): Router {
           totalQty: x.totalQty.toFixed(0),
           totalAmount: x.totalAmount.toFixed(2),
         })),
+      };
+      res.json(activityOut);
+    },
+  });
+
+  mount(r, P, {
+    method: 'get', path: '/:id/statement-pdf', tag, summary: 'Download/print branded party statement PDF',
+    params: idParamSchema,
+    query: z.object({ from: z.string().optional(), to: z.string().optional() }),
+    handler: async (req, res) => {
+      const db = req.db!;
+      const id = req.params.id as string;
+      const { from, to } = req.query as { from?: string; to?: string };
+      const [fy, company, ledger] = await Promise.all([
+        currentFinancialYear(db),
+        db.companyProfile.findFirstOrThrow(),
+        db.ledger.findUnique({ where: { id }, include: { openingBalances: true } }),
+      ]);
+      if (!ledger) throw notFound('Ledger not found');
+
+      const dateFilter: { gte?: Date; lte?: Date } = {};
+      if (from) dateFilter.gte = new Date(`${from}T00:00:00Z`);
+      if (to) dateFilter.lte = new Date(`${to}T23:59:59Z`);
+
+      const bills = await db.bill.findMany({
+        where: { partyId: id, status: 'ACTIVE', ...(from || to ? { date: dateFilter } : {}) },
+        orderBy: [{ date: 'desc' }, { seriesNumber: 'desc' }],
+        include: {
+          lines: { include: { item: { include: { unit: true } } }, orderBy: { sno: 'asc' } },
+          allocations: { where: { voucher: { status: 'ACTIVE' } } },
+        },
       });
+
+      const itemAgg = new Map<string, {
+        code: string; name: string; unit: string; direction: string;
+        totalQty: Decimal; totalAmount: Decimal; lastRate: string; billIds: Set<string>;
+      }>();
+      const billRows = bills.map((b) => {
+        const isPurchase = (PURCHASE_DOC_TYPES as readonly string[]).includes(b.docType);
+        const dir = isPurchase ? 'PURCHASE' : 'SALE';
+        const alloc = b.allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0));
+        const pending = new Decimal(b.total).minus(b.received).minus(alloc);
+        const pendingSafe = pending.gt(0) ? pending : new Decimal(0);
+        for (const l of b.lines) {
+          const key = `${dir}__${l.itemId}`;
+          const cur = itemAgg.get(key) ?? {
+            code: l.item.code, name: l.item.name, unit: l.item.unit.code, direction: dir,
+            totalQty: new Decimal(0), totalAmount: new Decimal(0), lastRate: l.rate.toFixed(2), billIds: new Set<string>(),
+          };
+          cur.totalQty = cur.totalQty.plus(l.qty);
+          cur.totalAmount = cur.totalAmount.plus(l.amount);
+          cur.billIds.add(b.id);
+          itemAgg.set(key, cur);
+        }
+        return {
+          billNumber: b.billNumber,
+          date: b.date.toISOString().slice(0, 10),
+          docType: b.docType,
+          itemSummary: b.lines.map((l) => `${l.item.name} (${Number(l.qty)})`).join(', '),
+          total: b.total.toFixed(2),
+          pendingAmount: pendingSafe.toFixed(2),
+          paymentStatus: pendingSafe.gt(0) ? 'OUTSTANDING' : 'PAID',
+        };
+      });
+
+      const html = renderPartyStatementHtml({
+        company,
+        ledger: toDto(ledger, fy.id),
+        from,
+        to,
+        itemsSummary: [...itemAgg.values()].map(({ billIds, ...x }) => ({
+          ...x,
+          billCount: billIds.size,
+          totalQty: x.totalQty.toFixed(0),
+          totalAmount: x.totalAmount.toFixed(2),
+        })),
+        bills: billRows,
+      });
+      const pdf = await renderBillsPdf([html], 'A4');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="statement-${ledger.name.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf"`);
+      res.send(pdf);
     },
   });
 

@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
+  Archive,
   BarChart3,
   BellRing,
   BookOpen,
@@ -148,6 +149,9 @@ export function AppShell({ me }: { me: MeDto }) {
             </NavLink>
             <NavLink to="/reports" className={sideLinkCls}>
               <BarChart3 className="h-4 w-4" /> {t('nav.reports')}
+            </NavLink>
+            <NavLink to="/past-bills" className={sideLinkCls}>
+              <Archive className="h-4 w-4" /> Past Bills
             </NavLink>
             <NavLink to="/reminders" className={sideLinkCls}>
               <BellRing className="h-4 w-4" /> {t('nav.reminders')}

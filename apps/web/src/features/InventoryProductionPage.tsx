@@ -245,6 +245,32 @@ export function InventoryPage() {
   );
 }
 
+interface ProductionInputDto {
+  rawItemId: string;
+  rawItemCode: string;
+  rawItemName: string;
+  unit: string;
+  qtyConsumed: string;
+  unitCost: string;
+  lineCost: string;
+}
+
+interface ProductionDto {
+  id: string;
+  prodNumber: string;
+  date: string;
+  finishedItemId: string;
+  finishedItemCode: string;
+  finishedItemName: string;
+  qtyProduced: string;
+  unit: string;
+  saleRate: string;
+  totalMaterialCost: string;
+  unitCostPrice: string;
+  note: string | null;
+  inputs: ProductionInputDto[];
+}
+
 export function ProductionPage() {
   const qc = useQueryClient();
   const me = qc.getQueryData<MeDto>(['me']);
@@ -256,10 +282,11 @@ export function ProductionPage() {
   const [inputs, setInputs] = React.useState([{ rawItemId: '', qtyConsumed: '1' }]);
   const [note, setNote] = React.useState('');
   const [open, setOpen] = React.useState(false);
+  const [selectedProd, setSelectedProd] = React.useState<ProductionDto | null>(null);
 
   const listQ = useQuery({
     queryKey: ['production'],
-    queryFn: () => apiFetch<{ items: { id: string; prodNumber: string; date: string; finishedItemName: string; qtyProduced: string; unit: string }[] }>('/production'),
+    queryFn: () => apiFetch<{ items: ProductionDto[] }>('/production'),
   });
 
   React.useEffect(() => {
@@ -309,23 +336,99 @@ export function ProductionPage() {
               <th className="px-3 py-2">Date</th>
               <th className="px-3 py-2">Finished Item</th>
               <th className="px-3 py-2 text-right">Qty Produced</th>
+              <th className="px-3 py-2 text-right">Material Cost</th>
+              <th className="px-3 py-2 text-right">Unit Cost</th>
             </tr>
           </thead>
           <tbody>
             {(listQ.data?.items ?? []).map((p) => (
-              <tr key={p.id} className="border-b border-border hover:bg-zebra">
-                <td className="px-3 py-2 font-mono text-xs font-semibold">{p.prodNumber}</td>
+              <tr
+                key={p.id}
+                onClick={() => setSelectedProd(p)}
+                className="cursor-pointer border-b border-border hover:bg-zebra"
+              >
+                <td className="px-3 py-2 font-mono text-xs font-semibold text-accent-text">{p.prodNumber}</td>
                 <td className="px-3 py-2 text-xs tabular-nums">{formatDate(p.date)}</td>
                 <td className="px-3 py-2 font-medium">{p.finishedItemName}</td>
                 <td className="px-3 py-2 text-right tabular-nums font-semibold">{p.qtyProduced} {p.unit}</td>
+                <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(p.totalMaterialCost)}</td>
+                <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(p.unitCostPrice)}</td>
               </tr>
             ))}
             {!listQ.data?.items.length && (
-              <tr><td colSpan={4} className="px-3 py-6 text-center text-muted">No production entries yet.</td></tr>
+              <tr><td colSpan={6} className="px-3 py-6 text-center text-muted">No production entries yet.</td></tr>
             )}
           </tbody>
         </table>
       </Card>
+
+      <Modal open={!!selectedProd} wide title={`Production Details — ${selectedProd?.prodNumber ?? ''}`} onClose={() => setSelectedProd(null)}>
+        {selectedProd && (
+          <div className="space-y-4">
+            <div className="grid gap-3 rounded-lg border border-border bg-zebra/50 p-3 text-xs sm:grid-cols-4">
+              <div>
+                <div className="text-muted">Date</div>
+                <div className="font-semibold text-ink">{formatDate(selectedProd.date)}</div>
+              </div>
+              <div className="sm:col-span-2">
+                <div className="text-muted">Finished Product</div>
+                <div className="font-semibold text-ink">{selectedProd.finishedItemCode} — {selectedProd.finishedItemName}</div>
+              </div>
+              <div>
+                <div className="text-muted">Qty Produced</div>
+                <div className="font-bold text-ink tabular-nums">{selectedProd.qtyProduced} {selectedProd.unit}</div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border bg-zebra text-left text-muted">
+                    <th className="px-3 py-2">Code</th>
+                    <th className="px-3 py-2">Raw Material</th>
+                    <th className="px-3 py-2 text-right">Qty Used</th>
+                    <th className="px-3 py-2 text-right">Raw Rate</th>
+                    <th className="px-3 py-2 text-right">Line Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedProd.inputs.map((inp, idx) => (
+                    <tr key={`${inp.rawItemId}-${idx}`} className="border-b border-border even:bg-zebra/40">
+                      <td className="px-3 py-2 font-mono">{inp.rawItemCode}</td>
+                      <td className="px-3 py-2 font-medium">{inp.rawItemName}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{inp.qtyConsumed} {inp.unit}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(inp.unitCost)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(inp.lineCost)}</td>
+                    </tr>
+                  ))}
+                  {!selectedProd.inputs.length && (
+                    <tr><td colSpan={5} className="px-3 py-4 text-center text-muted">No raw materials recorded.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-border bg-surface p-3">
+                <div className="text-[11px] font-semibold uppercase text-muted">Total Raw Material Cost</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(selectedProd.totalMaterialCost)}</div>
+              </div>
+              <div className="rounded-lg border border-border bg-surface p-3">
+                <div className="text-[11px] font-semibold uppercase text-muted">Cost Price / {selectedProd.unit}</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-primary">₹ {formatINR(selectedProd.unitCostPrice)}</div>
+              </div>
+              <div className="rounded-lg border border-border bg-surface p-3">
+                <div className="text-[11px] font-semibold uppercase text-muted">Finished Sale Rate</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(selectedProd.saleRate)}</div>
+              </div>
+            </div>
+
+            {selectedProd.note && (
+              <div className="rounded bg-zebra px-3 py-2 text-xs text-muted">Note: {selectedProd.note}</div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       <Modal open={open} wide title="Record Production" onClose={() => setOpen(false)}>
         <form onSubmit={save} className="space-y-3">

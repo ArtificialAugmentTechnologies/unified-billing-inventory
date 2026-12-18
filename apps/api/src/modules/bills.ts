@@ -348,7 +348,7 @@ export function billRoutes(): Router {
           docType: q.docType ? (q.docType as DocType) : { in: [...defaultTypes] },
           ...(q.partyId ? { partyId: q.partyId } : {}),
           ...(q.status !== 'ALL' ? { status: q.status } : {}),
-          ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(`${q.from}T00:00:00Z`) } : {}), ...(q.to ? { lte: new Date(`${q.to}T00:00:00Z`) } : {}) } } : {}),
+          ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(`${q.from}T00:00:00Z`) } : {}), ...(q.to ? { lte: new Date(`${q.to}T23:59:59Z`) } : {}) } } : {}),
           ...(q.q ? { OR: [{ billNumber: { contains: q.q } }, { party: { name: { contains: q.q } } }] } : {}),
         };
         const allSummaryRows = await req.db!.bill.findMany({
@@ -568,6 +568,144 @@ export function billRoutes(): Router {
             })),
           },
         ],
+      });
+    },
+  });
+
+  const pastBillsQuery = paginationSchema.extend({
+    financialYearId: z.string().uuid().optional(),
+    category: z.enum(['ALL', 'SALES', 'PURCHASES']).default('ALL'),
+    partyId: z.string().uuid().optional(),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    q: z.string().trim().optional(),
+  });
+  mount(r, '/past-bills', {
+    method: 'get', path: '/', tag: 'Reports', summary: 'Financial year archive: year totals and past bills',
+    query: pastBillsQuery,
+    handler: async (req, res) => {
+      const db = req.db!;
+      const q = validatedQuery<z.infer<typeof pastBillsQuery>>(req);
+      const fys = await db.financialYear.findMany({ orderBy: { startDate: 'desc' } });
+      const selectedFyId = q.financialYearId ?? fys.find((f) => f.isCurrent)?.id ?? fys[0]?.id;
+
+      const allFyBills = await db.bill.findMany({
+        where: { status: 'ACTIVE' },
+        select: {
+          financialYearId: true,
+          docType: true,
+          total: true,
+          received: true,
+          allocations: { where: { voucher: { status: 'ACTIVE' } }, select: { amount: true } },
+        },
+      });
+      const ledgerCount = await db.ledger.count({ where: { isActive: true } });
+
+      const fyStats = new Map<string, { sales: Decimal; purchases: Decimal; outstanding: Decimal; billCount: number }>();
+      for (const b of allFyBills) {
+        const s = fyStats.get(b.financialYearId) ?? {
+          sales: new Decimal(0),
+          purchases: new Decimal(0),
+          outstanding: new Decimal(0),
+          billCount: 0,
+        };
+        const alloc = b.allocations.reduce((acc, a) => acc.plus(a.amount), new Decimal(0));
+        const pending = new Decimal(b.total).minus(b.received).minus(alloc);
+        if ((PURCHASE_DOC_TYPES as readonly string[]).includes(b.docType)) {
+          s.purchases = s.purchases.plus(b.total);
+        } else {
+          s.sales = s.sales.plus(b.total);
+        }
+        if (pending.gt(0)) s.outstanding = s.outstanding.plus(pending);
+        s.billCount += 1;
+        fyStats.set(b.financialYearId, s);
+      }
+
+      const years = fys.map((fy) => {
+        const st = fyStats.get(fy.id);
+        return {
+          id: fy.id,
+          label: fy.label,
+          startDate: fy.startDate.toISOString().slice(0, 10),
+          endDate: fy.endDate.toISOString().slice(0, 10),
+          isCurrent: fy.isCurrent,
+          isClosed: fy.isClosed,
+          totalSales: (st?.sales ?? new Decimal(0)).toFixed(2),
+          totalPurchases: (st?.purchases ?? new Decimal(0)).toFixed(2),
+          totalOutstanding: (st?.outstanding ?? new Decimal(0)).toFixed(2),
+          billCount: st?.billCount ?? 0,
+          ledgerCount,
+        };
+      });
+
+      const docTypes = q.category === 'SALES'
+        ? [...SALES_DOC_TYPES]
+        : q.category === 'PURCHASES'
+          ? [...PURCHASE_DOC_TYPES]
+          : [...ALL_BILL_DOC_TYPES];
+
+      const where: Prisma.BillWhereInput = {
+        status: 'ACTIVE',
+        ...(selectedFyId ? { financialYearId: selectedFyId } : {}),
+        docType: { in: docTypes as DocType[] },
+        ...(q.partyId ? { partyId: q.partyId } : {}),
+        ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(`${q.from}T00:00:00Z`) } : {}), ...(q.to ? { lte: new Date(`${q.to}T23:59:59Z`) } : {}) } } : {}),
+        ...(q.q ? { OR: [{ billNumber: { contains: q.q } }, { party: { name: { contains: q.q } } }] } : {}),
+      };
+
+      const [total, rows, summaryRows] = await Promise.all([
+        db.bill.count({ where }),
+        db.bill.findMany({
+          where,
+          orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+          skip: (q.page - 1) * q.pageSize,
+          take: q.pageSize,
+          include: {
+            party: true,
+            shipTo: true,
+            lines: { include: { unit: true }, orderBy: { sno: 'asc' } },
+            taxSummary: true,
+            allocations: { where: { voucher: { status: 'ACTIVE' } } },
+          },
+        }),
+        db.bill.findMany({
+          where,
+          select: {
+            total: true,
+            received: true,
+            creditCash: true,
+            allocations: { where: { voucher: { status: 'ACTIVE' } }, select: { amount: true } },
+          },
+        }),
+      ]);
+
+      let totalNet = new Decimal(0);
+      let totalOutstanding = new Decimal(0);
+      let totalCredit = new Decimal(0);
+      let totalCash = new Decimal(0);
+      for (const rRow of summaryRows) {
+        const alloc = rRow.allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0));
+        const rawPending = new Decimal(rRow.total).minus(rRow.received).minus(alloc);
+        const pending = rawPending.gt(0) ? rawPending : new Decimal(0);
+        totalNet = totalNet.plus(rRow.total);
+        totalOutstanding = totalOutstanding.plus(pending);
+        if (rRow.creditCash === 'CASH') totalCash = totalCash.plus(rRow.total);
+        else totalCredit = totalCredit.plus(rRow.total);
+      }
+
+      res.json({
+        years,
+        selectedYearId: selectedFyId ?? null,
+        items: rows.map(formatBillDto),
+        total,
+        page: q.page,
+        pageSize: q.pageSize,
+        summary: {
+          totalNet: totalNet.toFixed(2),
+          totalOutstanding: totalOutstanding.toFixed(2),
+          totalCredit: totalCredit.toFixed(2),
+          totalCash: totalCash.toFixed(2),
+        },
       });
     },
   });

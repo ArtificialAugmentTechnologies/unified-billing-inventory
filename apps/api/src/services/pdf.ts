@@ -138,7 +138,13 @@ export function renderBillHtml({ company, bill, copyLabel, paperSize }: RenderBi
     </style></head><body>
       <div class="box">
         <div class="hdr">
-          <div class="title">ESTIMATE - H</div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${logoHtml}
+            <div>
+              <div class="title">ESTIMATE - H</div>
+              <div style="font-size:10px;font-weight:700;">${esc(company.name.toUpperCase())}</div>
+            </div>
+          </div>
           <div>E.No.: <b>${esc(bill.billNumber)}</b> &nbsp;|&nbsp; Date: <b>${formatDate(bill.date)}</b></div>
         </div>
         <div class="meta">
@@ -373,6 +379,161 @@ export function renderBillHtml({ company, bill, copyLabel, paperSize }: RenderBi
       </div>
     </div>
     <div class="pending">Template status: PENDING SIGN-OFF (BRD Section 9)</div>
+  </body></html>`;
+}
+
+export interface PartyStatementOptions {
+  company: CompanyProfile;
+  ledger: {
+    name: string;
+    category: string;
+    addressLine1: string;
+    city?: string | null;
+    pin?: string | null;
+    gstin?: string | null;
+    mobile: string;
+    openingBalance: { amount: string; type: string };
+  };
+  from?: string;
+  to?: string;
+  itemsSummary: {
+    code: string;
+    name: string;
+    unit: string;
+    direction: string;
+    totalQty: string;
+    lastRate: string;
+    totalAmount: string;
+    billCount: number;
+  }[];
+  bills: {
+    billNumber: string;
+    date: string;
+    docType: string;
+    itemSummary: string;
+    total: string;
+    pendingAmount: string;
+    paymentStatus: string;
+  }[];
+}
+
+export function renderPartyStatementHtml({
+  company,
+  ledger,
+  from,
+  to,
+  itemsSummary,
+  bills,
+}: PartyStatementOptions): string {
+  const effectiveLogo = company.logoDataUrl || defaultLogoDataUrl();
+  const logoHtml = effectiveLogo
+    ? `<img src="${effectiveLogo}" style="height:52px;width:52px;border-radius:50%;object-fit:cover;border:1.5px solid #d4af37;" />`
+    : company.code === 'BHAGAVATHI'
+      ? sbfLogoSvg
+      : safLogoSvg;
+  const addrLines = Array.isArray(company.addressLines) ? (company.addressLines as string[]) : [];
+  const phones = Array.isArray(company.phones) ? (company.phones as string[]) : [];
+  const rangeText = from || to ? `${from ? formatDate(from) : 'Start'} to ${to ? formatDate(to) : 'Today'}` : 'All Dates';
+
+  const totalBilled = bills.reduce((s, b) => s.plus(b.total), new Decimal(0));
+  const totalPending = bills.reduce((s, b) => s.plus(b.pendingAmount), new Decimal(0));
+
+  const itemRows = itemsSummary
+    .map(
+      (it, idx) => `<tr>
+        <td class="c">${idx + 1}</td>
+        <td>${esc(it.code)}</td>
+        <td>${esc(it.name)}</td>
+        <td class="c">${it.direction === 'SALE' ? 'Bought (Sale)' : 'Sold (Purchase)'}</td>
+        <td class="r">${esc(it.totalQty)} ${esc(it.unit)}</td>
+        <td class="r">${formatINR(it.lastRate)}</td>
+        <td class="r">${formatINR(it.totalAmount)}</td>
+      </tr>`,
+    )
+    .join('');
+
+  const billRows = bills
+    .map(
+      (b, idx) => `<tr>
+        <td class="c">${idx + 1}</td>
+        <td><b>${esc(b.billNumber)}</b></td>
+        <td class="c">${formatDate(b.date)}</td>
+        <td>${esc(b.docType.replaceAll('_', ' '))}</td>
+        <td>${esc(b.itemSummary)}</td>
+        <td class="r">${formatINR(b.total)}</td>
+        <td class="r">${formatINR(b.pendingAmount)}</td>
+        <td class="c">${b.paymentStatus === 'PAID' ? 'Paid' : 'Pending'}</td>
+      </tr>`,
+    )
+    .join('');
+
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    @page { size: A4 portrait; margin: 10mm; }
+    body { font-family: 'Inter', 'Noto Sans Tamil', Arial, sans-serif; font-size: 10px; color: #111; margin: 0; }
+    .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1E1B3A; padding-bottom: 8px; margin-bottom: 8px; }
+    .co { display: flex; align-items: center; gap: 10px; }
+    .co-name { font-size: 16px; font-weight: 800; color: #1E1B3A; }
+    .co-sub { font-size: 9.5px; color: #374151; line-height: 1.35; }
+    .party-box { border: 1px solid #222; padding: 6px 10px; margin-bottom: 10px; display: flex; justify-content: space-between; gap: 12px; background: #f9fafb; }
+    h3 { font-size: 11px; margin: 10px 0 4px 0; color: #1E1B3A; text-transform: uppercase; letter-spacing: 0.4px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    th, td { border: 1px solid #cbd5e1; padding: 4px 6px; }
+    thead th { background: #f1f5f9; font-weight: 700; text-align: left; }
+    .r { text-align: right; font-variant-numeric: tabular-nums; }
+    .c { text-align: center; }
+    .sum { display: flex; justify-content: flex-end; gap: 18px; border-top: 2px solid #1E1B3A; padding-top: 6px; font-size: 11px; font-weight: 700; }
+    .bank { font-size: 9px; color: #374151; margin-top: 10px; border-top: 1px dashed #cbd5e1; padding-top: 6px; display: flex; justify-content: space-between; }
+  </style></head><body>
+    <div class="hdr">
+      <div class="co">
+        ${logoHtml}
+        <div>
+          <div class="co-name">${esc(company.name.toUpperCase())}</div>
+          <div class="co-sub">
+            ${addrLines.map(esc).join(', ')}<br/>
+            ${company.gstin ? `GSTIN: <b>${esc(company.gstin)}</b> · ` : ''}${phones.length ? `Ph: ${esc(phones.join(', '))}` : ''}${company.email ? ` · ${esc(company.email)}` : ''}
+          </div>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:13px;font-weight:800;color:#1E1B3A;">PARTY STATEMENT</div>
+        <div style="font-size:9.5px;color:#475569;">Period: <b>${esc(rangeText)}</b></div>
+      </div>
+    </div>
+
+    <div class="party-box">
+      <div>
+        <div style="font-size:12px;font-weight:700;">${esc(ledger.name)} (${ledger.category === 'BUYER' ? 'Customer' : 'Seller'})</div>
+        <div>${esc(ledger.addressLine1)}${ledger.city ? `, ${esc(ledger.city)}` : ''}${ledger.pin ? ` - ${esc(ledger.pin)}` : ''}</div>
+        <div>Mob: ${esc(ledger.mobile)}${ledger.gstin ? ` · GSTIN: <b>${esc(ledger.gstin)}</b>` : ''}</div>
+      </div>
+      <div style="text-align:right;">
+        <div>Opening Balance: <b>₹ ${formatINR(ledger.openingBalance.amount)} ${esc(ledger.openingBalance.type)}</b></div>
+        <div>Total Bills: <b>${bills.length}</b></div>
+      </div>
+    </div>
+
+    <h3>Items Purchased / Sold Summary</h3>
+    <table>
+      <thead><tr><th class="c">#</th><th>Code</th><th>Item Name</th><th class="c">Activity</th><th class="r">Total Qty</th><th class="r">Last Rate</th><th class="r">Total Amt</th></tr></thead>
+      <tbody>${itemRows || '<tr><td colspan="7" class="c">No items in this period.</td></tr>'}</tbody>
+    </table>
+
+    <h3>Bills &amp; Transactions</h3>
+    <table>
+      <thead><tr><th class="c">#</th><th>Bill No</th><th class="c">Date</th><th>Type</th><th>Items</th><th class="r">Total</th><th class="r">Pending</th><th class="c">Status</th></tr></thead>
+      <tbody>${billRows || '<tr><td colspan="8" class="c">No bills in this period.</td></tr>'}</tbody>
+    </table>
+
+    <div class="sum">
+      <span>Total Billed: ₹ ${formatINR(totalBilled.toFixed(2))}</span>
+      <span>Total Pending: ₹ ${formatINR(totalPending.toFixed(2))}</span>
+    </div>
+
+    <div class="bank">
+      <div>${company.bankName ? `Bank: <b>${esc(company.bankName)}</b> · A/c: <b>${esc(company.bankAccount)}</b> · IFSC: <b>${esc(company.bankIfsc)}</b>` : ''}</div>
+      <div>For <b>${esc(company.name.toUpperCase())}</b></div>
+    </div>
   </body></html>`;
 }
 
