@@ -102,9 +102,11 @@ export function createApp({ env, registry, logger }: AppDeps): Express {
 
   app.use('/api/v1', api);
 
-  const docs = buildOpenApiDocument();
-  app.get('/api/openapi.json', (_req, res) => res.json(docs));
-  app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(docs));
+  if (env.NODE_ENV !== 'production') {
+    const docs = buildOpenApiDocument();
+    app.get('/api/openapi.json', (_req, res) => res.json(docs));
+    app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(docs));
+  }
 
   // Built web app (served by the same Node process).
   const dist = resolve(process.cwd(), env.WEB_DIST);

@@ -353,7 +353,7 @@ export function ledgerRoutes(): Router {
         totalQty: Decimal;
         totalAmount: Decimal;
         lastRate: string;
-        billCount: number;
+        billIds: Set<string>;
         latestBillId: string;
         latestDocType: string;
       }>();
@@ -376,13 +376,13 @@ export function ledgerRoutes(): Router {
             totalQty: new Decimal(0),
             totalAmount: new Decimal(0),
             lastRate: l.rate.toFixed(2),
-            billCount: 0,
+            billIds: new Set<string>(),
             latestBillId: b.id,
             latestDocType: b.docType,
           };
           cur.totalQty = cur.totalQty.plus(l.qty);
           cur.totalAmount = cur.totalAmount.plus(l.amount);
-          cur.billCount += 1;
+          cur.billIds.add(b.id);
           itemAgg.set(key, cur);
         }
 
@@ -401,8 +401,9 @@ export function ledgerRoutes(): Router {
       res.json({
         ledger: toDto(ledger, fy.id),
         bills: billDtos,
-        itemsSummary: [...itemAgg.values()].map((x) => ({
+        itemsSummary: [...itemAgg.values()].map(({ billIds, ...x }) => ({
           ...x,
+          billCount: billIds.size,
           totalQty: x.totalQty.toFixed(0),
           totalAmount: x.totalAmount.toFixed(2),
         })),

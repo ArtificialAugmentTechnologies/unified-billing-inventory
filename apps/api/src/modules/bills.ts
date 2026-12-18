@@ -351,6 +351,40 @@ export function billRoutes(): Router {
           ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(`${q.from}T00:00:00Z`) } : {}), ...(q.to ? { lte: new Date(`${q.to}T00:00:00Z`) } : {}) } } : {}),
           ...(q.q ? { OR: [{ billNumber: { contains: q.q } }, { party: { name: { contains: q.q } } }] } : {}),
         };
+        const allSummaryRows = await req.db!.bill.findMany({
+          where,
+          select: {
+            total: true,
+            received: true,
+            creditCash: true,
+            allocations: { where: { voucher: { status: 'ACTIVE' } }, select: { amount: true } },
+          },
+        });
+
+        let totalNet = new Decimal(0);
+        let totalOutstanding = new Decimal(0);
+        let totalCredit = new Decimal(0);
+        let totalCash = new Decimal(0);
+
+        for (const r of allSummaryRows) {
+          const allocSum = r.allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0));
+          const rawPending = new Decimal(r.total).minus(r.received).minus(allocSum);
+          const pending = rawPending.gt(0) ? rawPending : new Decimal(0);
+          const rowStatus = pending.gt(0) ? 'OUTSTANDING' : 'PAID';
+          if (q.paymentStatus !== 'ALL' && rowStatus !== q.paymentStatus) continue;
+          totalNet = totalNet.plus(r.total);
+          totalOutstanding = totalOutstanding.plus(pending);
+          if (r.creditCash === 'CASH') totalCash = totalCash.plus(r.total);
+          else totalCredit = totalCredit.plus(r.total);
+        }
+
+        const summary = {
+          totalNet: totalNet.toFixed(2),
+          totalOutstanding: totalOutstanding.toFixed(2),
+          totalCredit: totalCredit.toFixed(2),
+          totalCash: totalCash.toFixed(2),
+        };
+
         if (q.paymentStatus === 'ALL') {
           const [total, rows] = await Promise.all([
             req.db!.bill.count({ where }),
@@ -368,7 +402,7 @@ export function billRoutes(): Router {
               },
             }),
           ]);
-          res.json({ items: rows.map(formatBillDto), total, page: q.page, pageSize: q.pageSize });
+          res.json({ items: rows.map(formatBillDto), total, page: q.page, pageSize: q.pageSize, summary });
         } else {
           const rows = await req.db!.bill.findMany({
             where,
@@ -383,7 +417,7 @@ export function billRoutes(): Router {
           });
           const filtered = rows.map(formatBillDto).filter((x) => x.paymentStatus === q.paymentStatus);
           const start = (q.page - 1) * q.pageSize;
-          res.json({ items: filtered.slice(start, start + q.pageSize), total: filtered.length, page: q.page, pageSize: q.pageSize });
+          res.json({ items: filtered.slice(start, start + q.pageSize), total: filtered.length, page: q.page, pageSize: q.pageSize, summary });
         }
       },
     });

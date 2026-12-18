@@ -87,6 +87,7 @@ export function PurchasesPage() {
   const [allSuppliersRecent, setAllSuppliersRecent] = React.useState(false);
   const [filterPartyId, setFilterPartyId] = React.useState('');
   const [paymentStatus, setPaymentStatus] = React.useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
+  const [page, setPage] = React.useState(1);
   const [err, setErr] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
 
@@ -94,14 +95,22 @@ export function PurchasesPage() {
   const [cancelReason, setCancelReason] = React.useState('');
 
   const listQ = useQuery({
-    queryKey: ['purchases', filterPartyId, paymentStatus],
+    queryKey: ['purchases', filterPartyId, paymentStatus, page],
     queryFn: () => {
-      const p = new URLSearchParams({ pageSize: '50' });
+      const p = new URLSearchParams({ page: String(page), pageSize: '50' });
       if (filterPartyId) p.set('partyId', filterPartyId);
       if (paymentStatus !== 'ALL') p.set('paymentStatus', paymentStatus);
-      return apiFetch<{ items: PurchaseDto[] }>(`/purchases?${p}`);
+      return apiFetch<{
+        items: PurchaseDto[];
+        total: number;
+        summary?: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
+      }>(`/purchases?${p}`);
     },
   });
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [filterPartyId, paymentStatus]);
 
   const focusedItemId = lines[focusedRowIdx]?.itemId ?? '';
   const recentPurchaseQ = useQuery({
@@ -388,33 +397,39 @@ export function PurchasesPage() {
         </div>
 
         {(() => {
-          const rows = listQ.data?.items ?? [];
-          const totalNetPurchases = rows.reduce((s, p) => s + Number(p.total || 0), 0);
-          const totalOutstanding = rows.reduce(
-            (s, p) => s + (p.paymentStatus === 'OUTSTANDING' ? Number(p.pendingAmount ?? p.total ?? 0) : 0),
-            0,
-          );
-          const totalCredit = rows.reduce((s, p) => s + ((p.creditCash ?? 'CREDIT') === 'CREDIT' ? Number(p.total || 0) : 0), 0);
-          const totalCash = rows.reduce((s, p) => s + (p.creditCash === 'CASH' ? Number(p.total || 0) : 0), 0);
+          const sum = listQ.data?.summary;
+          const total = listQ.data?.total ?? 0;
+          const totalPages = Math.max(1, Math.ceil(total / 50));
           return (
-            <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-              <div className="px-4 py-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Purchases</div>
-                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalNetPurchases.toFixed(2))}</div>
+            <>
+              {total > 50 && (
+                <div className="flex items-center justify-between border-t border-border bg-surface px-4 py-1.5 text-xs text-muted">
+                  <span>Page {page} of {totalPages} ({total} bills)</span>
+                  <div className="flex gap-1.5">
+                    <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</Button>
+                    <Button size="sm" variant="secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+                  </div>
+                </div>
+              )}
+              <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                <div className="px-4 py-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Purchases</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(sum?.totalNet ?? '0.00')}</div>
+                </div>
+                <div className="px-4 py-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-warning">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
+                </div>
+                <div className="px-4 py-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(sum?.totalCredit ?? '0.00')}</div>
+                </div>
+                <div className="px-4 py-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Cash</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(sum?.totalCash ?? '0.00')}</div>
+                </div>
               </div>
-              <div className="px-4 py-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
-                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-warning">₹ {formatINR(totalOutstanding.toFixed(2))}</div>
-              </div>
-              <div className="px-4 py-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
-                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(totalCredit.toFixed(2))}</div>
-              </div>
-              <div className="px-4 py-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Cash</div>
-                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(totalCash.toFixed(2))}</div>
-              </div>
-            </div>
+            </>
           );
         })()}
       </div>
@@ -423,13 +438,13 @@ export function PurchasesPage() {
 
       {open && (() => {
         const selectedSupplier = ledgers.find((l) => l.id === partyId);
-        const totalQty = lines.reduce((s, l) => s + (l.itemId ? Number(l.qty) || 0 : 0), 0);
+        const totalQty = lines.reduce((s, l) => (l.itemId ? s + (parseInt(l.qty, 10) || 0) : s), 0);
         const validLinesCount = lines.filter((l) => l.itemId).length;
         const estimatedGst = lines.reduce((s, l) => {
           const it = items.find((x) => x.id === l.itemId);
-          const rowTaxable = (Number(l.qty) || 0) * (Number(l.rate) || 0);
-          return s + (rowTaxable * (Number(it?.gstPercent) || 0)) / 100;
-        }, 0);
+          const rowTaxable = new Decimal(l.qty || 0).times(l.rate || 0);
+          return s.plus(rowTaxable.times(it?.gstPercent || 0).div(100));
+        }, new Decimal(0));
         const netTotal = new Decimal(grandTotal).plus(estimatedGst).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
         return (
           <form onSubmit={save} className="space-y-3">

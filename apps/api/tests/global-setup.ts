@@ -18,19 +18,31 @@ function findMysqlExe(): string {
 /** Fresh real MySQL databases per test run: three databases, migrated with the real migrations. */
 export default async function setup(): Promise<() => Promise<void>> {
   const mysqlExe = findMysqlExe();
+  const sysUrl = process.env.DATABASE_URL_SYSTEM;
+  const host = sysUrl ? new URL(sysUrl).hostname : (process.env.TEST_MYSQL_HOST ?? '127.0.0.1');
+  const port = sysUrl ? (new URL(sysUrl).port || '3306') : (process.env.TEST_MYSQL_PORT ?? '3306');
+  const user = sysUrl ? decodeURIComponent(new URL(sysUrl).username) : (process.env.TEST_MYSQL_USER ?? 'root');
+  const pass = process.env.TEST_MYSQL_PASSWORD || (sysUrl ? decodeURIComponent(new URL(sysUrl).password) : '');
+
   const dropCreateSql = SCHEMAS.map(
     (s) => `DROP DATABASE IF EXISTS \`${s.db}\`; CREATE DATABASE \`${s.db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`,
   ).join(' ');
 
-  const init = spawnSync(mysqlExe, ['-h', '127.0.0.1', '-P', '3306', '-u', 'root', '-p7319', '-e', dropCreateSql], {
-    encoding: 'utf8',
-  });
+  const init = spawnSync(
+    mysqlExe,
+    ['-h', host, '-P', port, '-u', user, '-e', dropCreateSql],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, MYSQL_PWD: pass },
+    },
+  );
   if (init.status !== 0) {
     throw new Error(`MySQL test DB init failed: ${init.stdout}\n${init.stderr}`);
   }
 
+  const auth = pass ? `${encodeURIComponent(user)}:${encodeURIComponent(pass)}` : encodeURIComponent(user);
   for (const s of SCHEMAS) {
-    const url = `mysql://root:7319@127.0.0.1:3306/${s.db}`;
+    const url = `mysql://${auth}@${host}:${port}/${s.db}`;
     const r = spawnSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy', '--schema', s.schema], {
       shell: true,
       encoding: 'utf8',
@@ -40,6 +52,6 @@ export default async function setup(): Promise<() => Promise<void>> {
   }
 
   return async () => {
-    // Leave test DBs or drop them cleanly
+    // Leave test DBs cleanly
   };
 }

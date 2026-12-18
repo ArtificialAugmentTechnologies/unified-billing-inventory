@@ -155,8 +155,8 @@ describe('items (FR-D1..D6)', () => {
   });
 
   it('filters and searches by code or part of name', async () => {
-    await a.post('/api/v1/items').send(itemBody(unitId, { code: 'find-me', name: 'Chrome Bumper Hero', gstPercent: '5.00' })).expect(201);
-    expect((await a.get('/api/v1/items?q=bumper')).body.total).toBe(1);
+    await a.post('/api/v1/items').send(itemBody(unitId, { code: 'find-me', name: 'Chrome Searchable Hero', gstPercent: '5.00' })).expect(201);
+    expect((await a.get('/api/v1/items?q=searchable')).body.total).toBe(1);
     expect((await a.get('/api/v1/items?q=FIND-')).body.total).toBe(1);
     expect((await a.get('/api/v1/items?gstPercent=5.00')).body.items.map((i: { code: string }) => i.code)).toEqual(['FIND-ME']);
   });

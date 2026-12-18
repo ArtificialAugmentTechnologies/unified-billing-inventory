@@ -184,7 +184,7 @@ export function ConnectionBadge() {
   React.useEffect(() => subscribeConnection(setOnline), []);
   return (
     <span
-      title={online ? 'Connected to shop server & Neon' : 'Offline — drafts saved locally'}
+      title={online ? 'Connected to shop server' : 'Offline — drafts saved locally'}
       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
         online ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger'
       }`}

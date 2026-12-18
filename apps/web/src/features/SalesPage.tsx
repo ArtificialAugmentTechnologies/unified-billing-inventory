@@ -207,6 +207,7 @@ function SalesList({
   const [docType, setDocType] = React.useState('');
   const [partyId, setPartyId] = React.useState('');
   const [paymentStatus, setPaymentStatus] = React.useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
+  const [page, setPage] = React.useState(1);
   const [ledgers, setLedgers] = React.useState<LedgerDto[]>([]);
   const [cancelTarget, setCancelTarget] = React.useState<BillDto | null>(null);
   const [cancelReason, setCancelReason] = React.useState('');
@@ -218,16 +219,24 @@ function SalesList({
   }, [company]);
 
   const listQ = useQuery({
-    queryKey: ['sales', q, docType, partyId, paymentStatus],
+    queryKey: ['sales', q, docType, partyId, paymentStatus, page],
     queryFn: () => {
-      const p = new URLSearchParams({ pageSize: '50' });
+      const p = new URLSearchParams({ page: String(page), pageSize: '50' });
       if (q.trim()) p.set('q', q.trim());
       if (docType) p.set('docType', docType);
       if (partyId) p.set('partyId', partyId);
       if (paymentStatus !== 'ALL') p.set('paymentStatus', paymentStatus);
-      return apiFetch<{ items: BillDto[]; total: number }>(`/sales?${p}`);
+      return apiFetch<{
+        items: BillDto[];
+        total: number;
+        summary?: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
+      }>(`/sales?${p}`);
     },
   });
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [q, docType, partyId, paymentStatus]);
 
   async function doCancel(e: React.FormEvent) {
     e.preventDefault();
@@ -339,33 +348,39 @@ function SalesList({
         </div>
 
         {(() => {
-          const rows = listQ.data?.items ?? [];
-          const totalNetSales = rows.reduce((s, b) => s + Number(b.total || 0), 0);
-          const totalOutstanding = rows.reduce(
-            (s, b) => s + (b.paymentStatus === 'OUTSTANDING' ? Number(b.pendingAmount ?? b.total ?? 0) : 0),
-            0,
-          );
-          const totalCredit = rows.reduce((s, b) => s + (b.creditCash === 'CREDIT' ? Number(b.total || 0) : 0), 0);
-          const totalCash = rows.reduce((s, b) => s + (b.creditCash === 'CASH' ? Number(b.total || 0) : 0), 0);
+          const sum = listQ.data?.summary;
+          const total = listQ.data?.total ?? 0;
+          const totalPages = Math.max(1, Math.ceil(total / 50));
           return (
-            <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-              <div className="px-4 py-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Sales</div>
-                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalNetSales.toFixed(2))}</div>
+            <>
+              {total > 50 && (
+                <div className="flex items-center justify-between border-t border-border bg-surface px-4 py-1.5 text-xs text-muted">
+                  <span>Page {page} of {totalPages} ({total} bills)</span>
+                  <div className="flex gap-1.5">
+                    <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</Button>
+                    <Button size="sm" variant="secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+                  </div>
+                </div>
+              )}
+              <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                <div className="px-4 py-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Sales</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(sum?.totalNet ?? '0.00')}</div>
+                </div>
+                <div className="px-4 py-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-warning">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
+                </div>
+                <div className="px-4 py-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(sum?.totalCredit ?? '0.00')}</div>
+                </div>
+                <div className="px-4 py-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Cash</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(sum?.totalCash ?? '0.00')}</div>
+                </div>
               </div>
-              <div className="px-4 py-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
-                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-warning">₹ {formatINR(totalOutstanding.toFixed(2))}</div>
-              </div>
-              <div className="px-4 py-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
-                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(totalCredit.toFixed(2))}</div>
-              </div>
-              <div className="px-4 py-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Cash</div>
-                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(totalCash.toFixed(2))}</div>
-              </div>
-            </div>
+            </>
           );
         })()}
       </div>

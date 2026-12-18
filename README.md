@@ -118,8 +118,16 @@ DATABASE_URL_BHAGAVATHI="mysql://root:YOUR_PASSWORD@127.0.0.1:3306/ubi_bhagavath
 
 SEED_EMAIL="owner@gmail.com"
 SEED_PASSWORD="YourStrongPassword123"
-SESSION_SECRET="replace-with-random-64-char-secret"
+TEST_MYSQL_PASSWORD="YOUR_PASSWORD"
+COOKIE_SECURE=false
 PORT=4000
+
+# Optional: SMTP Email & Encrypted Backups
+# SMTP_HOST=smtp.gmail.com
+# SMTP_PORT=587
+# SMTP_USER=your-email@gmail.com
+# SMTP_PASS=your-app-password
+# BACKUP_PASSPHRASE=strong-backup-passphrase
 ```
 
 > **Note:** `.env` is excluded via `.gitignore` and never committed to source control.
@@ -129,7 +137,7 @@ PORT=4000
 # Creates ubi_system, ubi_angalamman, ubi_bhagavathi, runs Prisma migrations, and seeds initial data
 pnpm db:setup
 
-# (Optional) Seed rich sample Ledgers, Items, Purchases & Sales (~80% Paid / ~20% Pending)
+# (Demo-only, do NOT run in production) Seed rich sample Ledgers, Items, Purchases & Sales (~80% Paid / ~20% Pending)
 pnpm --filter @ubi/api exec tsx ../../scripts/seed-rich-data.ts
 
 # Verify all 3 MySQL connections, table counts, and transactional numbering
@@ -182,13 +190,14 @@ After signing in, the user chooses which business workspace to enter:
 
 ### 6.3 Dashboard & Quick Actions
 - **Company-Themed Welcome Banner:** Displays the company's custom banner imagery, current date, and instant action shortcuts (**View Reports**, **Quick Billing**).
-- **Live KPI Tiles:** Today's Sales, Pending Receivables, Low Stock Items, and Pending Payment Reminders.
+- **Live KPI Tiles:** Total Sales, Total Purchases, Inventory Value, Outstanding, and Today's Transactions.
 - **Quick Actions:**
-  - **New Sales Bill** (`/sales?new=1`)
-  - **New Purchase** (`/purchases?new=1`)
+  - **New Bill** (`/sales?new=1`)
   - **Create Ledger** (`/ledgers/new`)
-  - **Receive Payment** (`/vouchers?new=1`)
+  - **Add Item** (`/items?new=1`)
+  - **Add Purchase** (`/purchases?new=1`)
   - **View Reports** (`/reports`)
+  - **Low Stock** (`/inventory?low=1`)
 - **Offline Outage Protection:** Live Online/Offline indicator in the header; items and ledgers are cached locally in IndexedDB for instant search, and unsaved bills are preserved as local drafts.
 
 ### 6.4 Billing & Sales
@@ -231,7 +240,7 @@ After signing in, the user chooses which business workspace to enter:
   - Filterable by **Report Type** (`TaxWise Sales`, `HSN Summary`, `Sales Register`, `Purchase Register`, `Day Book`), **Party**, and **From / To** dates, with **Print** and **Export Excel (`.xlsx`)**.
 
 ### 6.9 Reminders, Settings & Multi-Language (English / தமிழ்)
-- **Payment Reminders:** Configurable overdue thresholds and WhatsApp/Gmail queuing.
+- **Payment Reminders:** Configurable overdue thresholds and reminder preview/batch tracking (automated Gmail/WhatsApp retry dispatch and staff-name audit prompts are planned for the next release).
 - **Account & Session Settings (Top-Right Key Icon):** Change password and configure **Idle Session Timeout** (5–1440 minutes).
 - **Company Settings:** Edit company name, address, phones, GSTIN, bank details, invoice terms & conditions, Estimate visibility, default paper size (`A4` / `HALF_A4`), and **Language** (`English` / `தமிழ்`) with instant switching.
 
@@ -259,4 +268,4 @@ pnpm test
 
 - **Encrypted Database Backup:** Run `scripts/backup.ps1` (uses `mysqldump` across `ubi_system`, `ubi_angalamman`, and `ubi_bhagavathi` to a configurable backup path).
 - **LAN-Only Binding:** The Node server binds to the shop LAN (`127.0.0.1` / shop subnet) and enforces a configurable LAN CIDR allow-list.
-- **WhatsApp Webhook (Optional Public Ingress):** See [docs/CLOUDFLARE_TUNNEL.md](file:///e:/unified-billing-inventory/docs/CLOUDFLARE_TUNNEL.md) for path-only Cloudflare Tunnel setup exposing only `/api/v1/whatsapp/webhook`.
+- **WhatsApp Webhook (Optional Public Ingress, Next Release):** See [docs/CLOUDFLARE_TUNNEL.md](docs/CLOUDFLARE_TUNNEL.md) for path-only Cloudflare Tunnel setup exposing only `/api/v1/whatsapp/webhook`.

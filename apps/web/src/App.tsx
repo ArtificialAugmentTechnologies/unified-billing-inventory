@@ -7,21 +7,22 @@ import { AppShell } from './components/AppShell';
 import { LoginPage } from './features/LoginPage';
 import { CompanySelectPage } from './features/CompanySelectPage';
 import { DashboardPage } from './features/DashboardPage';
-import { LedgerActivityPage, LedgersPage } from './features/LedgersPage';
-import { ItemsPage } from './features/ItemsPage';
-import { SalesPage } from './features/SalesPage';
-import { PurchasesPage } from './features/PurchasesPage';
-import { InventoryPage, ProductionPage } from './features/InventoryProductionPage';
-import { VouchersPage } from './features/VouchersPage';
-import { ReportsPage } from './features/ReportsPage';
-import { RemindersPage } from './features/RemindersPage';
-import {
-  AuditLogPage,
-  CompanySettingsPage,
-  MastersPage,
-  SeriesPage,
-  TaxConfigPage,
-} from './features/MorePages';
+
+const LedgersPage = React.lazy(() => import('./features/LedgersPage').then((m) => ({ default: m.LedgersPage })));
+const LedgerActivityPage = React.lazy(() => import('./features/LedgersPage').then((m) => ({ default: m.LedgerActivityPage })));
+const ItemsPage = React.lazy(() => import('./features/ItemsPage').then((m) => ({ default: m.ItemsPage })));
+const SalesPage = React.lazy(() => import('./features/SalesPage').then((m) => ({ default: m.SalesPage })));
+const PurchasesPage = React.lazy(() => import('./features/PurchasesPage').then((m) => ({ default: m.PurchasesPage })));
+const InventoryPage = React.lazy(() => import('./features/InventoryProductionPage').then((m) => ({ default: m.InventoryPage })));
+const ProductionPage = React.lazy(() => import('./features/InventoryProductionPage').then((m) => ({ default: m.ProductionPage })));
+const VouchersPage = React.lazy(() => import('./features/VouchersPage').then((m) => ({ default: m.VouchersPage })));
+const ReportsPage = React.lazy(() => import('./features/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const RemindersPage = React.lazy(() => import('./features/RemindersPage').then((m) => ({ default: m.RemindersPage })));
+const MastersPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.MastersPage })));
+const TaxConfigPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.TaxConfigPage })));
+const SeriesPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.SeriesPage })));
+const CompanySettingsPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.CompanySettingsPage })));
+const AuditLogPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.AuditLogPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -62,6 +63,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <React.Suspense fallback={<div className="p-6 text-sm text-muted">Loading…</div>}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route
@@ -93,6 +95,7 @@ export function App() {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </React.Suspense>
       </BrowserRouter>
     </QueryClientProvider>
   );

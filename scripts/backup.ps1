@@ -23,8 +23,12 @@ foreach ($co in @("SYSTEM", "ANGALAMMAN", "BHAGAVATHI")) {
   & $mysqldump -h $u.Host -P $u.Port -u $user --single-transaction --routines --triggers $dbName --result-file=$sql
   $env:MYSQL_PWD = ""
   if ($LASTEXITCODE -ne 0) { throw "mysqldump failed for $co" }
-  if ($Passphrase -and (Get-Command gpg -ErrorAction SilentlyContinue)) {
-    gpg --batch --yes --passphrase $Passphrase -c $sql
+  if ($Passphrase) {
+    if (-not (Get-Command gpg -ErrorAction SilentlyContinue)) {
+      throw "gpg is required when Passphrase is provided; refusing to leave unencrypted SQL dump at $sql"
+    }
+    $Passphrase | gpg --batch --yes --passphrase-fd 0 -c $sql
+    if ($LASTEXITCODE -ne 0) { throw "gpg encryption failed for $co" }
     Remove-Item $sql
   }
 }
