@@ -72,8 +72,8 @@ export function ReportsPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex h-[calc(100dvh-105px)] flex-col gap-3 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-ink">Reports &amp; GST Summaries</h1>
           <p className="text-xs text-muted">All transactions in one series, or filter by TaxWise Sales, HSN Summary &amp; Registers</p>
@@ -94,7 +94,7 @@ export function ReportsPage() {
         </div>
       </div>
 
-      <Card className="no-print">
+      <Card className="no-print shrink-0 p-3">
         <div className="grid gap-3 sm:grid-cols-4 items-end">
           <Select label="Report Type" value={reportType} onChange={(e) => setReportType(e.target.value as ReportTab)}>
             {REPORT_OPTIONS.map((o) => (
@@ -112,11 +112,11 @@ export function ReportsPage() {
         </div>
       </Card>
 
-      <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
-        <div className="border-b border-border px-4 py-2.5 text-sm font-semibold text-ink">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+        <div className="shrink-0 border-b border-border px-4 py-2 text-sm font-semibold text-ink">
           {currentLabel}
         </div>
-        <div className="h-[calc(100dvh-320px)] min-h-[240px] overflow-x-auto overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full border-collapse text-xs">
             <thead className="sticky top-0 z-10 bg-zebra shadow-sm">
               <tr className="border-b border-border bg-zebra text-left text-muted">
@@ -201,7 +201,7 @@ export function ReportsPage() {
           }
 
           return (
-            <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+            <div className="grid shrink-0 grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
               <div className="px-4 py-2.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net ({rows.length} rows)</div>
                 <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalNet.toFixed(2))}</div>
