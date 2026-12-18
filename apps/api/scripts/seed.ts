@@ -15,13 +15,13 @@ for (const code of COMPANY_CODES) {
   console.log(`seeded ${code}${sample ? ' (with sample items/ledgers)' : ''}`);
 }
 
-const email = process.env.ADMIN_EMAIL;
-const password = process.env.ADMIN_PASSWORD;
+const email = process.env.SEED_EMAIL || process.env.ADMIN_EMAIL;
+const password = process.env.SEED_PASSWORD || process.env.ADMIN_PASSWORD;
 if (email && password) {
-  if (password.length < 10) throw new Error('ADMIN_PASSWORD must be at least 10 characters');
+  if (password.length < 10) throw new Error('SEED_PASSWORD must be at least 10 characters');
   await new AuthService(registry.system(), e).upsertAccount(email.toLowerCase(), password);
   console.log(`login account ready: ${email}`);
 } else {
-  console.log('ADMIN_EMAIL / ADMIN_PASSWORD not set: login account not created');
+  console.log('SEED_EMAIL / SEED_PASSWORD not set: login account not created');
 }
 await registry.disconnectAll();

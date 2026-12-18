@@ -36,9 +36,9 @@ export async function allocateNumber(
     create: { docType, financialYearId },
   });
   const rows = await tx.$queryRaw<SeriesRow[]>`
-    SELECT "id", "prefix", "format", "padding", "nextNumber"
-    FROM "NumberSeries"
-    WHERE "docType" = ${docType}::"DocType" AND "financialYearId" = ${financialYearId}::uuid
+    SELECT id, prefix, format, padding, nextNumber
+    FROM NumberSeries
+    WHERE docType = ${docType} AND financialYearId = ${financialYearId}
     FOR UPDATE`;
   const row = rows[0];
   if (!row) throw new Error('Number series row missing after upsert');

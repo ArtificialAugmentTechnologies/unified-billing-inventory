@@ -9,7 +9,7 @@ import { createApp } from '../src/app';
 import { seedCompany } from '../src/seed/seed';
 import { AuthService } from '../src/services/auth';
 
-export const EMAIL = 'owner@example.com';
+export const EMAIL = 'owner@gmail.com';
 export const PASSWORD = 'correct-horse-battery';
 
 export interface Harness {

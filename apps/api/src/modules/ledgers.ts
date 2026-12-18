@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { Decimal, deriveRegion, ledgerInputSchema, idParamSchema, paginationSchema } from '@ubi/shared';
+import { Decimal, deriveRegion, ledgerInputSchema, idParamSchema, paginationSchema, PURCHASE_DOC_TYPES } from '@ubi/shared';
 import type { LedgerInput } from '@ubi/shared';
 import type { Prisma } from '../generated/company';
 import type { CompanyDb } from '../db';
@@ -25,9 +25,6 @@ function toDto(l: LedgerRow, fyId?: string) {
     category: l.category,
     region: l.region,
     addressLine1: l.addressLine1,
-    addressLine2: l.addressLine2 ?? undefined,
-    addressLine3: l.addressLine3 ?? undefined,
-    addressLine4: l.addressLine4 ?? undefined,
     city: l.city ?? undefined,
     pin: l.pin ?? undefined,
     stateCode: l.stateCode ?? undefined,
@@ -37,10 +34,7 @@ function toDto(l: LedgerRow, fyId?: string) {
     whatsappNumber: l.whatsappNumber ?? undefined,
     whatsappConsent: l.whatsappConsent,
     doNotRemind: l.doNotRemind,
-    preferredLanguage: l.preferredLanguage,
     email: l.email ?? undefined,
-    creditDays: l.creditDays ?? undefined,
-    creditLimit: l.creditLimit?.toFixed(2),
     areaId: l.areaId ?? undefined,
     priceListId: l.priceListId ?? undefined,
     isActive: l.isActive,
@@ -52,7 +46,7 @@ function toDto(l: LedgerRow, fyId?: string) {
 
 async function resolveRegion(db: CompanyDb, input: LedgerInput): Promise<{ region: ReturnType<typeof deriveRegion>; stateCode: string | null }> {
   const isIndia = input.country.trim().toUpperCase() === 'INDIA';
-  if (!isIndia) return { region: 'THIRD', stateCode: null };
+  if (!isIndia) return { region: 'THIRD', stateCode: input.stateCode ?? null };
   if (!input.stateCode) throw badRequest('State is required for Indian parties');
   const st = await db.state.findUnique({ where: { code: input.stateCode } });
   if (!st || !st.isIndia) throw badRequest(`Unknown Indian state code ${input.stateCode}`);
@@ -66,9 +60,6 @@ function dataFromInput(input: LedgerInput, region: string, stateCode: string | n
     category: input.category,
     region: region as 'PRIMARY' | 'SECONDARY' | 'THIRD',
     addressLine1: input.addressLine1,
-    addressLine2: input.addressLine2 ?? null,
-    addressLine3: input.addressLine3 ?? null,
-    addressLine4: input.addressLine4 ?? null,
     city: input.city ?? null,
     pin: input.pin ?? null,
     stateCode,
@@ -78,10 +69,7 @@ function dataFromInput(input: LedgerInput, region: string, stateCode: string | n
     whatsappNumber: input.whatsappNumber ?? null,
     whatsappConsent: input.whatsappConsent,
     doNotRemind: input.doNotRemind,
-    preferredLanguage: input.preferredLanguage,
     email: input.email ?? null,
-    creditDays: input.creditDays ?? null,
-    creditLimit: input.creditLimit !== undefined ? new Decimal(input.creditLimit).toFixed(2) : null,
     areaId: input.areaId ?? null,
     priceListId: input.priceListId ?? null,
   };
@@ -158,33 +146,31 @@ const importQuery = z.object({ dryRun: z.enum(['true', 'false']).default('false'
 const COLS = [
   { header: 'Name', key: 'name', width: 34 },
   { header: 'Category', key: 'category' },
-  { header: 'Address 1', key: 'a1', width: 28 },
-  { header: 'Address 2', key: 'a2', width: 28 },
-  { header: 'Address 3', key: 'a3', width: 20 },
-  { header: 'Address 4', key: 'a4', width: 20 },
+  { header: 'Address', key: 'a1', width: 36 },
   { header: 'City', key: 'city' },
   { header: 'PIN', key: 'pin' },
-  { header: 'State Code', key: 'state' },
+  { header: 'State', key: 'state' },
   { header: 'Country', key: 'country' },
   { header: 'GSTIN', key: 'gstin', width: 20 },
   { header: 'Mobile', key: 'mobile' },
   { header: 'WhatsApp', key: 'wa' },
   { header: 'Email', key: 'email', width: 26 },
-  { header: 'Credit Days', key: 'cd' },
-  { header: 'Credit Limit', key: 'cl' },
   { header: 'Opening Balance', key: 'ob' },
   { header: 'Opening Type', key: 'obt' },
 ];
 
 function rowToInput(r: SheetRow): unknown {
   const cat = pick(r, 'Category', 'Type').toUpperCase();
+  const aParts = [
+    pick(r, 'Address', 'Address 1', 'Address1'),
+    pick(r, 'Address 2', 'Address2'),
+    pick(r, 'Address 3', 'Address3'),
+    pick(r, 'Address 4', 'Address4'),
+  ].filter(Boolean);
   return {
     name: pick(r, 'Name', 'Ledger Name'),
     category: cat === 'SELLER' || cat === 'SUPPLIER' ? 'SELLER' : 'BUYER',
-    addressLine1: pick(r, 'Address 1', 'Address1', 'Address'),
-    addressLine2: pick(r, 'Address 2', 'Address2'),
-    addressLine3: pick(r, 'Address 3', 'Address3'),
-    addressLine4: pick(r, 'Address 4', 'Address4'),
+    addressLine1: aParts.join(', '),
     city: pick(r, 'City', 'District'),
     pin: pick(r, 'PIN', 'Pincode'),
     stateCode: pick(r, 'State Code', 'State'),
@@ -193,8 +179,6 @@ function rowToInput(r: SheetRow): unknown {
     mobile: pick(r, 'Mobile', 'Phone'),
     whatsappNumber: pick(r, 'WhatsApp', 'WhatsApp Number'),
     email: pick(r, 'Email'),
-    creditDays: pick(r, 'Credit Days') ? Number(pick(r, 'Credit Days')) : undefined,
-    creditLimit: pick(r, 'Credit Limit') || undefined,
     openingBalance: {
       amount: pick(r, 'Opening Balance') || '0',
       type: pick(r, 'Opening Type', 'Dr/Cr').toUpperCase() === 'CR' ? 'CR' : 'DR',
@@ -219,10 +203,10 @@ export function ledgerRoutes(): Router {
         ...(q.q
           ? {
               OR: [
-                { name: { contains: q.q, mode: 'insensitive' } },
-                { city: { contains: q.q, mode: 'insensitive' } },
+                { name: { contains: q.q } },
+                { city: { contains: q.q } },
                 { mobile: { contains: q.q } },
-                { gstin: { contains: q.q, mode: 'insensitive' } },
+                { gstin: { contains: q.q } },
               ],
             }
           : {}),
@@ -266,10 +250,10 @@ export function ledgerRoutes(): Router {
       const buf = await buildWorkbook('Ledgers', COLS, rows.map((l) => {
         const d = toDto(l, fy.id);
         return {
-          name: d.name, category: d.category, a1: d.addressLine1, a2: d.addressLine2 ?? '', a3: d.addressLine3 ?? '',
-          a4: d.addressLine4 ?? '', city: d.city ?? '', pin: d.pin ?? '', state: d.stateCode ?? '', country: d.country,
+          name: d.name, category: d.category, a1: d.addressLine1,
+          city: d.city ?? '', pin: d.pin ?? '', state: d.stateCode ?? '', country: d.country,
           gstin: d.gstin ?? '', mobile: d.mobile, wa: d.whatsappNumber ?? '', email: d.email ?? '',
-          cd: d.creditDays ?? '', cl: d.creditLimit ?? '', ob: d.openingBalance.amount, obt: d.openingBalance.type,
+          ob: d.openingBalance.amount, obt: d.openingBalance.type,
         };
       }));
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -328,6 +312,101 @@ export function ledgerRoutes(): Router {
       const row = await req.db!.ledger.findUnique({ where: { id: req.params.id as string }, include: { openingBalances: true } });
       if (!row) throw notFound('Ledger not found');
       res.json(toDto(row, (await currentFinancialYear(req.db!)).id));
+    },
+  });
+
+  mount(r, P, {
+    method: 'get', path: '/:id/activity', tag, summary: 'Party activity: bills and items purchased/sold in our shop',
+    params: idParamSchema,
+    query: z.object({ from: z.string().optional(), to: z.string().optional() }),
+    handler: async (req, res) => {
+      const db = req.db!;
+      const id = req.params.id as string;
+      const { from, to } = req.query as { from?: string; to?: string };
+      const fy = await currentFinancialYear(db);
+      const ledger = await db.ledger.findUnique({ where: { id }, include: { openingBalances: true } });
+      if (!ledger) throw notFound('Ledger not found');
+
+      const dateFilter: { gte?: Date; lte?: Date } = {};
+      if (from) dateFilter.gte = new Date(`${from}T00:00:00Z`);
+      if (to) dateFilter.lte = new Date(`${to}T23:59:59Z`);
+
+      const bills = await db.bill.findMany({
+        where: {
+          partyId: id,
+          status: 'ACTIVE',
+          ...(from || to ? { date: dateFilter } : {}),
+        },
+        orderBy: [{ date: 'desc' }, { seriesNumber: 'desc' }],
+        include: {
+          lines: { include: { item: { include: { unit: true } } }, orderBy: { sno: 'asc' } },
+          allocations: { where: { voucher: { status: 'ACTIVE' } } },
+        },
+      });
+
+      const itemAgg = new Map<string, {
+        itemId: string;
+        code: string;
+        name: string;
+        unit: string;
+        direction: 'SALE' | 'PURCHASE';
+        totalQty: Decimal;
+        totalAmount: Decimal;
+        lastRate: string;
+        billCount: number;
+        latestBillId: string;
+        latestDocType: string;
+      }>();
+
+      const billDtos = bills.map((b) => {
+        const isPurchase = (PURCHASE_DOC_TYPES as readonly string[]).includes(b.docType);
+        const dir: 'SALE' | 'PURCHASE' = isPurchase ? 'PURCHASE' : 'SALE';
+        const alloc = b.allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0));
+        const pending = new Decimal(b.total).minus(b.received).minus(alloc);
+        const pendingSafe = pending.gt(0) ? pending : new Decimal(0);
+
+        for (const l of b.lines) {
+          const key = `${dir}__${l.itemId}`;
+          const cur = itemAgg.get(key) ?? {
+            itemId: l.itemId,
+            code: l.item.code,
+            name: l.item.name,
+            unit: l.item.unit.code,
+            direction: dir,
+            totalQty: new Decimal(0),
+            totalAmount: new Decimal(0),
+            lastRate: l.rate.toFixed(2),
+            billCount: 0,
+            latestBillId: b.id,
+            latestDocType: b.docType,
+          };
+          cur.totalQty = cur.totalQty.plus(l.qty);
+          cur.totalAmount = cur.totalAmount.plus(l.amount);
+          cur.billCount += 1;
+          itemAgg.set(key, cur);
+        }
+
+        return {
+          id: b.id,
+          docType: b.docType,
+          billNumber: b.billNumber,
+          date: b.date.toISOString().slice(0, 10),
+          total: b.total.toFixed(2),
+          pendingAmount: pendingSafe.toFixed(2),
+          paymentStatus: pendingSafe.gt(0) ? 'OUTSTANDING' : 'PAID',
+          itemSummary: b.lines.map((l) => `${l.item.name} (${Number(l.qty)})`).join(', '),
+        };
+      });
+
+      res.json({
+        ledger: toDto(ledger, fy.id),
+        bills: billDtos,
+        itemsSummary: [...itemAgg.values()].map((x) => ({
+          ...x,
+          totalQty: x.totalQty.toFixed(0),
+          totalAmount: x.totalAmount.toFixed(2),
+        })),
+      });
     },
   });
 

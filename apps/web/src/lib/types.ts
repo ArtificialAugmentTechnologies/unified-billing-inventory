@@ -37,9 +37,6 @@ export interface LedgerDto {
   category: 'BUYER' | 'SELLER';
   region: Region;
   addressLine1: string;
-  addressLine2?: string;
-  addressLine3?: string;
-  addressLine4?: string;
   city?: string;
   pin?: string;
   stateCode?: string;
@@ -49,10 +46,7 @@ export interface LedgerDto {
   whatsappNumber?: string;
   whatsappConsent: boolean;
   doNotRemind: boolean;
-  preferredLanguage: 'EN' | 'TA';
   email?: string;
-  creditDays?: number;
-  creditLimit?: string;
   areaId?: string;
   priceListId?: string;
   isActive: boolean;

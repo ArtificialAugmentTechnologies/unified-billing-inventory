@@ -1,24 +1,44 @@
 import React from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, ChevronDown, KeyRound, LogOut, UserCheck } from 'lucide-react';
-import { apiFetch, getStaffName, setStaffName } from '../lib/api';
+import { useTranslation } from 'react-i18next';
+import {
+  BarChart3,
+  BellRing,
+  BookOpen,
+  Boxes,
+  Building2,
+  Factory,
+  FileSpreadsheet,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  Package,
+  Receipt,
+  Search,
+  Settings,
+  ShoppingCart,
+  Users,
+} from 'lucide-react';
+import { apiFetch } from '../lib/api';
 import { syncItemsCache, syncLedgersCache } from '../lib/cache';
+import { setUiLanguage } from '../i18n';
 import type { CompanyProfileDto, MeDto } from '../lib/types';
 import { Button, ConnectionBadge, Input, Modal } from './ui';
 
-const navCls = ({ isActive }: { isActive: boolean }) =>
-  `px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-    isActive ? 'bg-accent text-white' : 'text-white/85 hover:bg-white/10 hover:text-white'
+const sideLinkCls = ({ isActive }: { isActive: boolean }) =>
+  `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+    isActive
+      ? 'bg-accent text-slate-950 font-semibold shadow-sm'
+      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
   }`;
 
 export function AppShell({ me }: { me: MeDto }) {
+  const { t } = useTranslation();
   const nav = useNavigate();
   const qc = useQueryClient();
-  const [moreOpen, setMoreOpen] = React.useState(false);
   const [pwOpen, setPwOpen] = React.useState(false);
-  const [staffOpen, setStaffOpen] = React.useState(false);
-  const [staff, setStaff] = React.useState(getStaffName);
+  const [quickSearch, setQuickSearch] = React.useState('');
 
   const companyQuery = useQuery({
     queryKey: ['company', me.selectedCompany],
@@ -26,15 +46,45 @@ export function AppShell({ me }: { me: MeDto }) {
     enabled: !!me.selectedCompany,
   });
 
-  // Keep browser caches warm (~2,500 items + ledgers) on company load (FR-D5, BR-12).
+  const settingsQuery = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => apiFetch<{ uiLanguage?: 'en' | 'ta' }>('/settings'),
+    enabled: !!me.selectedCompany,
+  });
+
+  React.useEffect(() => {
+    const lang = settingsQuery.data?.uiLanguage;
+    if (lang === 'en' || lang === 'ta') {
+      try {
+        if (!localStorage.getItem('ubi_ui_language')) {
+          setUiLanguage(lang);
+        }
+      } catch {
+        setUiLanguage(lang);
+      }
+    }
+  }, [settingsQuery.data?.uiLanguage]);
+
   React.useEffect(() => {
     if (!me.selectedCompany) return;
     void syncItemsCache(me.selectedCompany);
     void syncLedgersCache(me.selectedCompany);
   }, [me.selectedCompany]);
 
-  const chipColor =
-    me.selectedCompany === 'ANGALAMMAN' ? 'bg-angalamman' : 'bg-bhagavathi';
+  // Ctrl+K focuses global search
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const chipColor = me.selectedCompany === 'ANGALAMMAN' ? 'bg-angalamman' : 'bg-bhagavathi';
 
   async function handleLogout() {
     await apiFetch('/auth/logout', { method: 'POST' });
@@ -42,162 +92,186 @@ export function AppShell({ me }: { me: MeDto }) {
     nav('/login', { replace: true });
   }
 
+  function handleQuickSearch(e: React.FormEvent) {
+    e.preventDefault();
+    const v = quickSearch.trim();
+    if (!v) return;
+    nav(`/items?q=${encodeURIComponent(v)}`);
+    setQuickSearch('');
+  }
+
   return (
-    <div className="min-h-screen flex flex-col bg-bg text-ink">
-      <header className="sticky top-0 z-30 bg-navy text-white shadow-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5">
-          <div className="flex items-center gap-4">
-            <Link to="/" className="text-base font-semibold tracking-tight text-white">
-              UBI
-            </Link>
-
-            {me.selectedCompany && (
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold text-white ${chipColor}`}
-                >
-                  <Building2 className="h-3.5 w-3.5" />
-                  {companyQuery.data?.name ?? me.selectedCompany}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => nav('/select-company')}
-                  className="rounded border border-white/25 px-2 py-0.5 text-xs text-white/90 hover:bg-white/10 cursor-pointer"
-                >
-                  Switch Company
-                </button>
+    <div className="h-dvh overflow-hidden flex bg-bg text-ink">
+      {/* Left Sidebar (matching reference design) */}
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between bg-navy text-white border-r border-slate-800">
+        <div className="p-4 space-y-5">
+          <Link to="/" className="flex items-center gap-2.5 px-1">
+            <div className="sidebar-logo-flip h-9 w-9 shrink-0 overflow-hidden rounded-full border border-amber-400/50 bg-[#050a14] shadow-sm">
+              <img
+                src="/sbf-logo.jpg"
+                alt="Company Logo"
+                className="h-full w-full scale-105 object-cover mix-blend-lighten"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-bold leading-tight text-white">
+                {me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman' : 'Bhagavathi'}
               </div>
-            )}
+              <div className="text-[11px] text-amber-300/80">Billing &amp; Inventory</div>
+            </div>
+          </Link>
 
-            <nav className="hidden md:flex items-center gap-1" aria-label="Main">
-              <NavLink to="/" end className={navCls}>
-                Dashboard
-              </NavLink>
-              <NavLink to="/ledgers" className={navCls}>
-                Ledgers
-              </NavLink>
-              <NavLink to="/items" className={navCls}>
-                Items
-              </NavLink>
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setMoreOpen((o) => !o)}
-                  onBlur={() => setTimeout(() => setMoreOpen(false), 150)}
-                  className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-white/85 hover:bg-white/10 hover:text-white cursor-pointer"
-                >
-                  More <ChevronDown className="h-3.5 w-3.5" />
-                </button>
-                {moreOpen && (
-                  <div className="absolute left-0 mt-1 w-52 rounded-md border border-border bg-surface py-1 text-ink shadow-lg">
-                    {[
-                      ['Units / Groups / Areas', '/more/masters'],
-                      ['Tax Rates & Region Rules', '/more/tax'],
-                      ['Number Series', '/more/series'],
-                      ['Company Details & Settings', '/more/company'],
-                      ['Audit Log', '/more/audit'],
-                    ].map(([label, to]) => (
-                      <Link
-                        key={to}
-                        to={to!}
-                        onClick={() => setMoreOpen(false)}
-                        className="block px-3 py-1.5 text-sm hover:bg-zebra"
-                      >
-                        {label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </nav>
-          </div>
+          <nav className="space-y-1" aria-label="Main">
+            <NavLink to="/" end className={sideLinkCls}>
+              <LayoutDashboard className="h-4 w-4" /> {t('nav.dashboard')}
+            </NavLink>
+            <NavLink to="/sales" className={sideLinkCls}>
+              <Receipt className="h-4 w-4" /> {t('nav.sales')}
+            </NavLink>
+            <NavLink to="/purchases" className={sideLinkCls}>
+              <ShoppingCart className="h-4 w-4" /> {t('nav.purchases')}
+            </NavLink>
+            <NavLink to="/inventory" className={sideLinkCls}>
+              <Boxes className="h-4 w-4" /> {t('nav.inventory')}
+            </NavLink>
+            <NavLink to="/production" className={sideLinkCls}>
+              <Factory className="h-4 w-4" /> {t('nav.production')}
+            </NavLink>
+            <NavLink to="/items" className={sideLinkCls}>
+              <Package className="h-4 w-4" /> {t('nav.items')}
+            </NavLink>
+            <NavLink to="/ledgers" className={sideLinkCls}>
+              <Users className="h-4 w-4" /> {t('nav.ledgers')}
+            </NavLink>
+            <NavLink to="/vouchers" className={sideLinkCls}>
+              <BookOpen className="h-4 w-4" /> {t('nav.vouchers')}
+            </NavLink>
+            <NavLink to="/reports" className={sideLinkCls}>
+              <BarChart3 className="h-4 w-4" /> {t('nav.reports')}
+            </NavLink>
+            <NavLink to="/reminders" className={sideLinkCls}>
+              <BellRing className="h-4 w-4" /> {t('nav.reminders')}
+            </NavLink>
+            <NavLink to="/more/company" className={sideLinkCls}>
+              <Settings className="h-4 w-4" /> {t('nav.settings')}
+            </NavLink>
+          </nav>
+        </div>
 
-          <div className="flex items-center gap-2.5">
-            <ConnectionBadge />
-            <button
-              type="button"
-              onClick={() => setStaffOpen(true)}
-              title="Set staff name for audit log (BR-13)"
-              className="inline-flex items-center gap-1 rounded border border-white/20 px-2.5 py-1 text-xs text-white/90 hover:bg-white/10 cursor-pointer"
-            >
-              <UserCheck className="h-3.5 w-3.5" />
-              {staff || 'Staff name'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPwOpen(true)}
-              title="Account & session settings"
-              className="rounded p-1.5 text-white/80 hover:bg-white/10 cursor-pointer"
-              aria-label="Account settings"
-            >
-              <KeyRound className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Sign out"
-              className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-white/80 hover:bg-white/10 cursor-pointer"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Logout
-            </button>
+        <div className="p-4">
+          <div className="rounded-xl border border-amber-400/20 bg-slate-800/70 p-3 text-center">
+            <div className="text-xs font-semibold text-amber-300">Two Companies · One Platform</div>
+            <div className="mt-0.5 text-[11px] text-slate-400">
+              {me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman Fittings' : 'Bhagavathi Fittings'}
+            </div>
           </div>
         </div>
-      </header>
+      </aside>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-6">
-        <Outlet />
-      </main>
+      {/* Main Column */}
+      <div className="flex flex-1 flex-col min-w-0 h-dvh overflow-y-auto">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 md:px-6">
+            <div className="flex items-center gap-2.5">
+              {me.selectedCompany && (
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-white ${chipColor}`}
+                  >
+                    <Building2 className="h-3.5 w-3.5" />
+                    {companyQuery.data?.name ?? me.selectedCompany}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => nav('/select-company')}
+                    className="rounded-md border border-border bg-zebra px-2.5 py-1 text-xs font-medium text-ink hover:bg-border/60 cursor-pointer"
+                  >
+                    {t('app.switchCompany')}
+                  </button>
+                </div>
+              )}
+            </div>
 
-      <StaffModal
-        open={staffOpen}
-        current={staff}
-        onClose={() => setStaffOpen(false)}
-        onSave={(v) => {
-          setStaffName(v);
-          setStaff(v);
-          setStaffOpen(false);
-        }}
-      />
+            <form onSubmit={handleQuickSearch} className="hidden md:flex flex-1 max-w-md items-center">
+              <div className="relative w-full">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                <input
+                  ref={searchRef}
+                  value={quickSearch}
+                  onChange={(e) => setQuickSearch(e.target.value)}
+                  placeholder={t('app.searchPlaceholder')}
+                  className="w-full rounded-full border border-border bg-bg py-1.5 pl-8 pr-3 text-xs text-ink placeholder:text-muted"
+                />
+              </div>
+            </form>
+
+            <div className="flex items-center gap-2">
+              <ConnectionBadge />
+              <Link
+                to="/more/masters"
+                title="More Masters & Tax Config"
+                className="rounded-md border border-border bg-surface p-1.5 text-muted hover:bg-zebra hover:text-ink"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => setPwOpen(true)}
+                title="Account & session settings"
+                className="rounded-md border border-border bg-surface p-1.5 text-muted hover:bg-zebra hover:text-ink cursor-pointer"
+                aria-label="Account settings"
+              >
+                <KeyRound className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Sign out"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-danger hover:bg-danger/10 cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Logout
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile compact nav */}
+          <div className="flex lg:hidden gap-1 overflow-x-auto border-t border-border px-3 py-1.5 text-xs">
+            {[
+              ['Dashboard', '/'],
+              ['Sales', '/sales'],
+              ['Purchases', '/purchases'],
+              ['Inventory', '/inventory'],
+              ['Ledgers', '/ledgers'],
+              ['Items', '/items'],
+              ['Vouchers', '/vouchers'],
+              ['Reports', '/reports'],
+              ['Reminders', '/reminders'],
+            ].map(([label, to]) => (
+              <NavLink
+                key={to}
+                to={to!}
+                end={to === '/'}
+                className={({ isActive }) =>
+                  `whitespace-nowrap rounded px-2.5 py-1 font-medium ${
+                    isActive ? 'bg-accent text-slate-950' : 'text-muted hover:bg-zebra'
+                  }`
+                }
+              >
+                {label}
+              </NavLink>
+            ))}
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-6">
+          <Outlet />
+        </main>
+      </div>
+
       <AccountModal open={pwOpen} currentIdle={me.idleMinutes} onClose={() => setPwOpen(false)} />
     </div>
-  );
-}
-
-function StaffModal({
-  open,
-  current,
-  onClose,
-  onSave,
-}: {
-  open: boolean;
-  current: string;
-  onClose: () => void;
-  onSave: (v: string) => void;
-}) {
-  const [val, setVal] = React.useState(current);
-  React.useEffect(() => setVal(current), [current, open]);
-  return (
-    <Modal open={open} title="Staff Name (Audit Log)" onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSave(val.trim());
-        }}
-        className="space-y-3"
-      >
-        <p className="text-xs text-muted">
-          Because all staff share one login, your name is recorded in the audit log when creating, editing, or cancelling records (BR-13).
-        </p>
-        <Input label="Your Name (optional)" value={val} onChange={(e) => setVal(e.target.value)} autoFocus />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit">Save</Button>
-        </div>
-      </form>
-    </Modal>
   );
 }
 
@@ -266,9 +340,7 @@ function AccountModal({
           <h4 className="text-sm font-semibold">Idle Session Timeout</h4>
           <div className="flex items-end gap-2">
             <Input label="Minutes (5–1440)" type="number" min={5} max={1440} value={idle} onChange={(e) => setIdle(e.target.value)} />
-            <Button type="submit" variant="secondary">
-              Update
-            </Button>
+            <Button type="submit" variant="secondary">Update</Button>
           </div>
         </form>
 

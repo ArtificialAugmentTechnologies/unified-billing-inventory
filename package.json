@@ -12,12 +12,15 @@
     "test": "pnpm -r test",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "db:setup": "pnpm --filter @ubi/api exec tsx ../../scripts/db-setup.ts",
+    "verify-db": "pnpm --filter @ubi/api exec tsx ../../scripts/verify-db.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
+    "playwright-core": "^1.66.0",
     "prettier": "^3.10.3",
     "typescript": "5",
     "typescript-eslint": "^8.76.0",

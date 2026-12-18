@@ -5,10 +5,11 @@ loadDotenv({ path: ['.env', '../../.env'], quiet: true });
 import { COMPANY_CODES } from '@ubi/shared';
 import type { CompanyCode } from '@ubi/shared';
 
-const url = z.string().url().or(z.string().startsWith('postgres'));
+const url = z.string().url().or(z.string().startsWith('mysql'));
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  DB_PROVIDER: z.enum(['mysql']).default('mysql'),
   PORT: z.coerce.number().int().default(4000),
   /** Bind address. In production set this to the shop LAN IP, never 0.0.0.0 on a public interface. */
   HOST: z.string().default('127.0.0.1'),
@@ -27,12 +28,12 @@ const envSchema = z.object({
   LOCKOUT_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(5),
   LOCKOUT_MINUTES: z.coerce.number().int().min(1).default(15),
 
-  NEON_URL_SYSTEM: url,
-  NEON_DIRECT_URL_SYSTEM: url,
-  NEON_URL_ANGALAMMAN: url,
-  NEON_DIRECT_URL_ANGALAMMAN: url,
-  NEON_URL_BHAGAVATHI: url,
-  NEON_DIRECT_URL_BHAGAVATHI: url,
+  DATABASE_URL_SYSTEM: url,
+  DATABASE_URL_ANGALAMMAN: url,
+  DATABASE_URL_BHAGAVATHI: url,
+
+  SEED_EMAIL: z.string().optional(),
+  SEED_PASSWORD: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -65,14 +66,14 @@ export interface CompanyUrls {
 
 export function companyUrls(code: CompanyCode, e: Env = env()): CompanyUrls {
   const map: Record<CompanyCode, CompanyUrls> = {
-    ANGALAMMAN: { url: e.NEON_URL_ANGALAMMAN, directUrl: e.NEON_DIRECT_URL_ANGALAMMAN },
-    BHAGAVATHI: { url: e.NEON_URL_BHAGAVATHI, directUrl: e.NEON_DIRECT_URL_BHAGAVATHI },
+    ANGALAMMAN: { url: e.DATABASE_URL_ANGALAMMAN, directUrl: e.DATABASE_URL_ANGALAMMAN },
+    BHAGAVATHI: { url: e.DATABASE_URL_BHAGAVATHI, directUrl: e.DATABASE_URL_BHAGAVATHI },
   };
   return map[code];
 }
 
 export function systemUrls(e: Env = env()): CompanyUrls {
-  return { url: e.NEON_URL_SYSTEM, directUrl: e.NEON_DIRECT_URL_SYSTEM };
+  return { url: e.DATABASE_URL_SYSTEM, directUrl: e.DATABASE_URL_SYSTEM };
 }
 
 export const COMPANY_DEFAULTS: Record<CompanyCode, { name: string; chipColor: string }> = {

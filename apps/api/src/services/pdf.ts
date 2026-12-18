@@ -1,0 +1,398 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import puppeteer from 'puppeteer-core';
+import type { Browser } from 'puppeteer-core';
+import { amountInWords, formatDate, formatINR, Decimal } from '@ubi/shared';
+import type { Prisma } from '../generated/company';
+
+type BillWithDetails = Prisma.BillGetPayload<{
+  include: { party: true; shipTo: true; lines: { include: { unit: true } }; taxSummary: true };
+}>;
+type CompanyProfile = Prisma.CompanyProfileGetPayload<Record<string, never>>;
+
+let browserPromise: Promise<Browser> | undefined;
+
+function findBrowserExecutable(): string {
+  const envPath = process.env.PUPPETEER_EXECUTABLE_PATH;
+  if (envPath && existsSync(envPath)) return envPath;
+  const candidates = [
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+  ];
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+  throw new Error('No Chrome/Edge executable found. Set PUPPETEER_EXECUTABLE_PATH.');
+}
+
+async function getBrowser(): Promise<Browser> {
+  if (!browserPromise) {
+    browserPromise = puppeteer.launch({
+      executablePath: findBrowserExecutable(),
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
+  }
+  const b = await browserPromise;
+  if (!b.connected) {
+    browserPromise = undefined;
+    return getBrowser();
+  }
+  return b;
+}
+
+const esc = (s: string | null | undefined): string =>
+  String(s ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+let cachedDefaultLogoDataUrl: string | undefined;
+function defaultLogoDataUrl(): string | null {
+  if (cachedDefaultLogoDataUrl !== undefined) return cachedDefaultLogoDataUrl || null;
+  const candidates = [
+    resolve(process.cwd(), '../web/public/sbf-logo.jpg'),
+    resolve(process.cwd(), 'apps/web/public/sbf-logo.jpg'),
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) {
+      cachedDefaultLogoDataUrl = `data:image/jpeg;base64,${readFileSync(p).toString('base64')}`;
+      return cachedDefaultLogoDataUrl;
+    }
+  }
+  cachedDefaultLogoDataUrl = '';
+  return null;
+}
+
+const sbfLogoSvg = `<svg viewBox="0 0 64 64" width="44" height="44" xmlns="http://www.w3.org/2000/svg">
+  <polygon points="32,3 57,17 57,47 32,61 7,47 7,17" fill="#1E1B3A"/>
+  <text x="32" y="38" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="18">SBF</text>
+</svg>`;
+
+const safLogoSvg = `<svg viewBox="0 0 64 64" width="44" height="44" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="32" cy="32" r="28" fill="#1E1B3A"/>
+  <text x="32" y="38" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="18">SAF</text>
+</svg>`;
+
+export interface RenderBillOptions {
+  company: CompanyProfile;
+  bill: BillWithDetails;
+  copyLabel: string;
+  paperSize: 'A4' | 'HALF_A4';
+}
+
+/**
+ * Generates HTML matching BRD Section 9 for:
+ * 1. Domestic GST Tax Invoice (Angalamman)
+ * 2. Domestic Hardware Invoice (Bhagavathi)
+ * 3. Export Invoice (Bhagavathi, per kg, 33+ lines, repeating header, page x of y)
+ * 4. Estimate ("ESTIMATE - H", Old balance + Bill amount = Total balance)
+ */
+export function renderBillHtml({ company, bill, copyLabel, paperSize }: RenderBillOptions): string {
+  const isEstimate = bill.docType === 'ESTIMATE';
+  const isHardwareOrExport = bill.docType === 'SALE_HARDWARE' || bill.docType === 'SALE_EXPORT';
+  const t = (bill.transport ?? {}) as Record<string, string>;
+  const effectiveLogo = company.logoDataUrl || defaultLogoDataUrl();
+  const logoHtml = effectiveLogo
+    ? `<img src="${effectiveLogo}" style="height:48px;width:48px;border-radius:50%;object-fit:cover;border:1px solid #d4af37;" />`
+    : company.code === 'BHAGAVATHI'
+      ? sbfLogoSvg
+      : safLogoSvg;
+
+  if (isEstimate) {
+    const oldBal = new Decimal(bill.oldBalance);
+    const billAmt = new Decimal(bill.total);
+    const totalBal = oldBal.plus(billAmt);
+    const rows = bill.lines
+      .map(
+        (l) => `<tr>
+          <td class="c">${l.sno}</td>
+          <td>${esc(l.description)}</td>
+          <td class="r">${new Decimal(l.qty).toFixed(2)}</td>
+          <td class="c">${esc(l.unit.code)}</td>
+          <td class="r">${formatINR(l.rate)}</td>
+          <td class="r">${formatINR(l.taxable)}</td>
+        </tr>`,
+      )
+      .join('');
+
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+      @page { size: ${paperSize === 'HALF_A4' ? 'A5 landscape' : 'A4 portrait'}; margin: 8mm; }
+      body { font-family: 'Inter', 'Noto Sans Tamil', Arial, sans-serif; font-size: 11px; color: #111; margin: 0; }
+      .box { border: 1px solid #222; }
+      .hdr { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid #222; }
+      .title { font-size: 14px; font-weight: 700; letter-spacing: .5px; }
+      .meta { display: flex; justify-content: space-between; padding: 6px 10px; border-bottom: 1px solid #222; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { border-right: 1px solid #222; padding: 3px 6px; }
+      th:last-child, td:last-child { border-right: none; }
+      thead th { border-bottom: 1px solid #222; background: #f3f4f6; text-align: left; }
+      .r { text-align: right; font-variant-numeric: tabular-nums; }
+      .c { text-align: center; }
+      .tot { border-top: 1px solid #222; padding: 6px 10px; display: flex; justify-content: space-between; align-items: flex-end; }
+      .pending { font-size: 9px; color: #666; text-align: right; margin-top: 4px; }
+    </style></head><body>
+      <div class="box">
+        <div class="hdr">
+          <div class="title">ESTIMATE - H</div>
+          <div>E.No.: <b>${esc(bill.billNumber)}</b> &nbsp;|&nbsp; Date: <b>${formatDate(bill.date)}</b></div>
+        </div>
+        <div class="meta">
+          <div><b>To: M/S ${esc(bill.party.name)}</b><br/>${esc(bill.party.city ?? bill.party.addressLine1)}</div>
+          <div>${esc(copyLabel)}</div>
+        </div>
+        <table>
+          <thead><tr><th class="c" style="width:36px">SNO</th><th>Particulars</th><th class="r" style="width:70px">Qty</th><th class="c" style="width:55px">Unit</th><th class="r" style="width:85px">Rate</th><th class="r" style="width:95px">Amount</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="tot">
+          <div><b>In Words:</b> ${esc(amountInWords(bill.total))}</div>
+          <table style="width:240px;border:1px solid #222">
+            <tr><td>Old Balance</td><td class="r">${formatINR(oldBal)}</td></tr>
+            <tr><td>Bill Amount</td><td class="r">${formatINR(billAmt)}</td></tr>
+            <tr><td><b>Total Balance</b></td><td class="r"><b>${formatINR(totalBal)}</b></td></tr>
+          </table>
+        </div>
+      </div>
+      <div class="pending">Template status: PENDING SIGN-OFF (BRD Section 9)</div>
+    </body></html>`;
+  }
+
+  const isPurchase = ['PURCHASE', 'PURCHASE_RETURN', 'PURCHASE_ORDER', 'INWARD', 'RCM'].includes(bill.docType);
+  const docTitleMap: Record<string, string> = {
+    SALE_GST: 'TAX INVOICE',
+    SALE_EXPORT: 'EXPORT INVOICE',
+    SALE_HARDWARE: 'HARDWARE INVOICE',
+    QUOTATION: 'QUOTATION',
+    SALES_ORDER: 'SALES ORDER',
+    DELIVERY_CHALLAN: 'DELIVERY CHALLAN',
+    SALE_RETURN: 'CREDIT NOTE / SALE RETURN',
+    PURCHASE: 'PURCHASE BILL',
+    PURCHASE_RETURN: 'PURCHASE RETURN',
+    PURCHASE_ORDER: 'PURCHASE ORDER',
+    INWARD: 'INWARD CHALLAN',
+    RCM: 'RCM PURCHASE BILL',
+  };
+  const docTitle = docTitleMap[bill.docType] ?? 'TAX INVOICE';
+
+  const linesHtml = bill.lines
+    .map(
+      (l) => `<tr>
+        <td class="c">${l.sno}</td>
+        <td>${esc(l.description)}</td>
+        <td class="c">${esc(l.hsn)}</td>
+        ${!isHardwareOrExport ? `<td class="c">${new Decimal(l.gstPercent).toFixed(0)} %</td>` : ''}
+        <td class="r">${new Decimal(l.qty).toFixed(bill.docType === 'SALE_EXPORT' ? 2 : 0)}</td>
+        <td class="c">${esc(l.unit.code)}</td>
+        <td class="r">${formatINR(l.rate)}</td>
+        <td class="r">${formatINR(l.taxable)}</td>
+      </tr>`,
+    )
+    .join('');
+
+  const taxRows = bill.taxSummary
+    .map((s) => {
+      const isIgst = bill.taxMode === 'IGST';
+      const isEx = bill.taxMode === 'EXEMPT';
+      return `<tr>
+        <td>${esc(s.hsn)}</td>
+        <td class="c">${new Decimal(s.gstPercent).toFixed(0)} %</td>
+        <td class="r">${formatINR(s.taxable)}</td>
+        <td class="r">${!isEx && isIgst ? formatINR(s.igst) : ''}</td>
+        <td class="r">${!isEx && !isIgst ? formatINR(s.cgst) : ''}</td>
+        <td class="r">${!isEx && !isIgst ? formatINR(s.sgst) : ''}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const totalQty = bill.lines.reduce((s, l) => s.plus(l.qty), new Decimal(0));
+  const companyPhones = Array.isArray(company.phones) ? company.phones.map(String) : [];
+  const companyAddr = Array.isArray(company.addressLines) ? company.addressLines.map(String) : [];
+  const termsLines = (company.terms ?? 'Subject to Salem jurisdiction. This is a computer generated invoice.')
+    .split(/\r?\n/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const colSpanBeforeTotals = isHardwareOrExport ? 5 : 6;
+
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    @page { size: ${paperSize === 'HALF_A4' ? 'A5 landscape' : 'A4 portrait'}; margin: 8mm; }
+    body { font-family: 'Inter', 'Noto Sans Tamil', Arial, sans-serif; font-size: 10px; color: #111; margin: 0; }
+    .wrap { border: 1px solid #222; }
+    .top-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; padding: 4px 8px; border-bottom: 1px solid #222; font-size: 9.5px; }
+    .co-band { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 8px; border-bottom: 1px solid #222; text-align: center; }
+    .party-meta { display: grid; grid-template-columns: 1.25fr 1fr; border-bottom: 1px solid #222; }
+    .party-box { padding: 5px 8px; border-right: 1px solid #222; display: flex; flex-direction: column; justify-content: space-between; }
+    .meta-box { padding: 5px 8px; font-size: 9.5px; line-height: 1.45; }
+    .meta-row { display: grid; grid-template-columns: 95px 8px 1fr; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-right: 1px solid #222; padding: 3px 5px; }
+    th:last-child, td:last-child { border-right: none; }
+    thead { display: table-header-group; }
+    thead th { border-bottom: 1px solid #222; background: #f3f4f6; font-weight: 700; font-size: 9.5px; }
+    .r { text-align: right; font-variant-numeric: tabular-nums; }
+    .c { text-align: center; }
+    .summary-strip { display: grid; grid-template-columns: 1fr 1fr 1fr; border-top: 1px solid #222; border-bottom: 1px solid #222; padding: 4px 8px; font-weight: 700; font-size: 10px; }
+    .words-bar { padding: 4px 8px; border-bottom: 1px solid #222; font-size: 10px; font-weight: 600; }
+    .bottom-split { display: grid; grid-template-columns: 1.25fr 1fr; border-bottom: 1px solid #222; }
+    .tax-box { border-right: 1px solid #222; padding: 4px 6px; }
+    .tax-tbl th, .tax-tbl td { border-bottom: 1px solid #ccc; border-right: none; font-size: 9px; padding: 2px 4px; }
+    .bank-box { padding: 5px 8px; font-size: 9.5px; line-height: 1.45; }
+    .ftr { display: grid; grid-template-columns: 1.25fr 1fr; }
+    .ftr-l { padding: 6px 8px; border-right: 1px solid #222; font-size: 8.5px; line-height: 1.4; }
+    .ftr-r { padding: 6px 8px; display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-size: 9.5px; }
+    .pending { font-size: 8px; color: #666; text-align: right; margin-top: 3px; }
+  </style></head><body>
+    <div class="wrap">
+      <div class="top-bar">
+        <div>
+          <div><b>GSTIN :</b> ${esc(company.gstin ?? '—')}</div>
+          <div><b>State Code :</b> ${esc(company.stateCode)}${company.stateCode === '33' ? '- TamilNadu' : ''}</div>
+        </div>
+        <div style="font-size:11px;font-weight:700;text-align:center">${esc(docTitle)}</div>
+        <div style="text-align:right">
+          <div style="font-weight:700">${esc(copyLabel.toUpperCase())}</div>
+          <div>${esc(companyPhones.join(', '))}</div>
+        </div>
+      </div>
+
+      <div class="co-band">
+        <div>${logoHtml}</div>
+        <div>
+          <div style="font-size:15px;font-weight:800;letter-spacing:0.3px">${esc(company.name.toUpperCase())}</div>
+          <div>${companyAddr.map(esc).join(', ')}</div>
+          ${company.email ? `<div>EMail : ${esc(company.email)}</div>` : ''}
+        </div>
+      </div>
+
+      <div class="party-meta">
+        <div class="party-box">
+          <div>
+            <div style="font-size:9px;color:#555">${isPurchase ? 'From (Supplier)' : 'To'}</div>
+            <div style="padding-left:10px">
+              <b>${esc(bill.party.name)}</b><br/>
+              ${esc(bill.party.addressLine1)}<br/>
+              ${esc(bill.party.city ?? '')}${bill.party.pin ? ` - ${esc(bill.party.pin)}` : ''}<br/>
+              Phone : ${esc(bill.party.mobile)}
+            </div>
+          </div>
+          <div style="margin-top:6px;display:flex;justify-content:space-between;font-size:9.5px">
+            <span><b>GSTIN :</b> ${esc(bill.party.gstin ?? 'URD')}</span>
+            <span><b>State Code :</b> ${esc(bill.party.stateCode ?? '—')}${bill.party.stateCode === '33' ? '- TamilNadu' : ''}</span>
+          </div>
+        </div>
+        <div class="meta-box">
+          <div class="meta-row"><b>${isPurchase ? 'Purchase No' : 'Invoice No'}</b><span>:</span><b>${esc(bill.billNumber)}</b></div>
+          <div class="meta-row"><b>${isPurchase ? 'Purchase Date' : 'Invoice Date'}</b><span>:</span><b>${formatDate(bill.date)}</b></div>
+          ${isPurchase && bill.supplierBillNo ? `<div class="meta-row"><b>Supplier Bill</b><span>:</span><span>${esc(bill.supplierBillNo)}</span></div>` : ''}
+          <div class="meta-row"><b>Order No</b><span>:</span><span>${esc(t.orderNo)}</span></div>
+          <div class="meta-row"><b>Order Date</b><span>:</span><span>${esc(t.orderDate)}</span></div>
+          <div class="meta-row"><b>LR No</b><span>:</span><span>${esc(t.lrNo)}</span></div>
+          <div class="meta-row"><b>LR Date</b><span>:</span><span>${esc(t.lrDate)}</span></div>
+          <div class="meta-row"><b>Despatched</b><span>:</span><span>${esc(t.dispatchedThrough)}</span></div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th class="c" style="width:28px">SNo</th>
+            <th>Description Of Goods</th>
+            <th class="c" style="width:65px">HSN/SAC</th>
+            ${!isHardwareOrExport ? '<th class="c" style="width:42px">GST</th>' : ''}
+            <th class="r" style="width:52px">Qty</th>
+            <th class="c" style="width:38px">UOM</th>
+            <th class="r" style="width:62px">Rate</th>
+            <th class="r" style="width:76px">Taxable Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${linesHtml}
+          <tr style="border-top:1px solid #222">
+            <td colspan="${colSpanBeforeTotals}" style="border-right:1px solid #222"></td>
+            <td class="r" style="font-weight:700">Total</td>
+            <td class="r" style="font-weight:700">${formatINR(bill.taxable)}</td>
+          </tr>
+          ${new Decimal(bill.cgst).gt(0) ? `<tr><td colspan="${colSpanBeforeTotals}"></td><td class="r">CGST</td><td class="r">${formatINR(bill.cgst)}</td></tr>` : ''}
+          ${new Decimal(bill.sgst).gt(0) ? `<tr><td colspan="${colSpanBeforeTotals}"></td><td class="r">SGST</td><td class="r">${formatINR(bill.sgst)}</td></tr>` : ''}
+          ${new Decimal(bill.igst).gt(0) ? `<tr><td colspan="${colSpanBeforeTotals}"></td><td class="r">IGST</td><td class="r">${formatINR(bill.igst)}</td></tr>` : ''}
+          <tr>
+            <td colspan="${colSpanBeforeTotals}"></td>
+            <td class="r">R.Off</td>
+            <td class="r">${formatINR(bill.roundOff)}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="summary-strip">
+        <div>Total Items : ${bill.lines.length}</div>
+        <div class="c">Total QTY : ${totalQty.toFixed(3)}</div>
+        <div class="r">Net Amount : ${formatINR(bill.total)}</div>
+      </div>
+
+      <div class="words-bar">${esc(amountInWords(bill.total))}</div>
+
+      <div class="bottom-split">
+        <div class="tax-box">
+          <table class="tax-tbl">
+            <thead>
+              <tr>
+                <th>HSN</th>
+                <th class="c">GST%</th>
+                <th class="r">Taxable</th>
+                <th class="r">IGST</th>
+                <th class="r">CGST</th>
+                <th class="r">SGST</th>
+              </tr>
+            </thead>
+            <tbody>${taxRows}</tbody>
+          </table>
+        </div>
+        <div class="bank-box">
+          <div class="meta-row"><span>A/c Name</span><span>:</span><b>${esc(company.name.toUpperCase())}</b></div>
+          <div class="meta-row"><span>Bank</span><span>:</span><span>${esc(company.bankName)}</span></div>
+          <div class="meta-row"><span>Branch</span><span>:</span><span>${esc(company.bankBranch)}</span></div>
+          <div class="meta-row"><span>A/c No</span><span>:</span><span>${esc(company.bankAccount)}</span></div>
+          <div class="meta-row"><span>IFSC Code</span><span>:</span><span>${esc(company.bankIfsc)}</span></div>
+        </div>
+      </div>
+
+      <div class="ftr">
+        <div class="ftr-l">
+          <b><u>Terms &amp; Conditions.</u></b><br/>
+          ${termsLines.map((line, i) => `${i + 1}.${esc(line)}`).join('<br/>')}<br/>
+          <b>E.&amp;O.E</b>
+        </div>
+        <div class="ftr-r">
+          <div><b>For ${esc(company.name.toUpperCase())}</b></div>
+          <div style="margin-top:26px">Authorised Signatory</div>
+        </div>
+      </div>
+    </div>
+    <div class="pending">Template status: PENDING SIGN-OFF (BRD Section 9)</div>
+  </body></html>`;
+}
+
+export async function renderBillsPdf(pagesHtml: string[], paperSize: 'A4' | 'HALF_A4'): Promise<Buffer> {
+  const combined = pagesHtml.join('<div style="page-break-after:always;"></div>');
+  const browser = await getBrowser();
+  const page = await browser.newPage();
+  try {
+    await page.setContent(combined, { waitUntil: 'load' });
+    const pdf = await page.pdf({
+      format: paperSize === 'HALF_A4' ? 'A5' : 'A4',
+      landscape: paperSize === 'HALF_A4',
+      printBackground: true,
+      displayHeaderFooter: true,
+      headerTemplate: '<span></span>',
+      footerTemplate: '<div style="font-size:8px;width:100%;text-align:right;padding-right:10mm;color:#555;">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+      margin: { top: '8mm', right: '8mm', bottom: '12mm', left: '8mm' },
+    });
+    return Buffer.from(pdf);
+  } finally {
+    await page.close();
+  }
+}

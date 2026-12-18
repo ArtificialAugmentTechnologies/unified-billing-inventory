@@ -1,0 +1,788 @@
+import React from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import {
+  Decimal,
+  financialYearFromStart,
+  formatDate,
+  formatINR,
+  formatSeriesNumber,
+  PURCHASE_DOC_TYPES,
+} from '@ubi/shared';
+import { Plus, Printer, Trash2 } from 'lucide-react';
+import { apiFetch } from '../lib/api';
+import { syncItemsCache, syncLedgersCache } from '../lib/cache';
+import type { ItemDto, LedgerDto, MeDto } from '../lib/types';
+import { Badge, Button, Input, Modal, Select } from '../components/ui';
+
+interface PurchaseLineDto {
+  itemId: string;
+  description: string;
+  hsn: string;
+  gstPercent: string;
+  qty: string;
+  unitId: string;
+  rate: string;
+}
+
+interface PurchaseDto {
+  id: string;
+  docType: string;
+  billNumber: string;
+  date: string;
+  partyId: string;
+  partyName: string;
+  supplierBillNo: string | null;
+  supplierBillDate: string | null;
+  freight: string;
+  otherCharges: string;
+  total: string;
+  creditCash?: 'CREDIT' | 'CASH';
+  pendingAmount?: string;
+  paymentStatus?: 'OUTSTANDING' | 'PAID';
+  status: string;
+  lines: PurchaseLineDto[];
+}
+
+interface NumberSeriesDto {
+  docType: string;
+  prefix: string;
+  format: string;
+  padding: number;
+  nextNumber: number;
+}
+
+interface PurchaseGridLine {
+  itemId: string;
+  code: string;
+  qty: string;
+  rate: string;
+}
+
+const emptyPurchaseLine = (): PurchaseGridLine => ({ itemId: '', code: '', qty: '1', rate: '0.00' });
+
+export function PurchasesPage() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [sp, setSp] = useSearchParams();
+  const me = qc.getQueryData<MeDto>(['me']);
+  const company = me?.selectedCompany ?? 'ANGALAMMAN';
+
+  const [open, setOpen] = React.useState(() => sp.get('new') === '1');
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [editingBillNo, setEditingBillNo] = React.useState<string>('');
+  const [items, setItems] = React.useState<ItemDto[]>([]);
+  const [ledgers, setLedgers] = React.useState<LedgerDto[]>([]);
+  const [seriesList, setSeriesList] = React.useState<NumberSeriesDto[]>([]);
+  const [docType, setDocType] = React.useState('PURCHASE');
+  const [date, setDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [partyId, setPartyId] = React.useState(() => sp.get('partyId') ?? '');
+  const [supNo, setSupNo] = React.useState('');
+  const [supDate, setSupDate] = React.useState('');
+  const [freight, setFreight] = React.useState('0');
+  const [otherCharges, setOtherCharges] = React.useState('0');
+  const [lines, setLines] = React.useState<PurchaseGridLine[]>([emptyPurchaseLine()]);
+  const [focusedRowIdx, setFocusedRowIdx] = React.useState(0);
+  const [allSuppliersRecent, setAllSuppliersRecent] = React.useState(false);
+  const [filterPartyId, setFilterPartyId] = React.useState('');
+  const [paymentStatus, setPaymentStatus] = React.useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
+  const [err, setErr] = React.useState<string | null>(null);
+  const [saving, setSaving] = React.useState(false);
+
+  const [cancelTarget, setCancelTarget] = React.useState<PurchaseDto | null>(null);
+  const [cancelReason, setCancelReason] = React.useState('');
+
+  const listQ = useQuery({
+    queryKey: ['purchases', filterPartyId, paymentStatus],
+    queryFn: () => {
+      const p = new URLSearchParams({ pageSize: '50' });
+      if (filterPartyId) p.set('partyId', filterPartyId);
+      if (paymentStatus !== 'ALL') p.set('paymentStatus', paymentStatus);
+      return apiFetch<{ items: PurchaseDto[] }>(`/purchases?${p}`);
+    },
+  });
+
+  const focusedItemId = lines[focusedRowIdx]?.itemId ?? '';
+  const recentPurchaseQ = useQuery({
+    queryKey: ['purchase-recent-rates', focusedItemId, partyId, allSuppliersRecent],
+    queryFn: () => {
+      const qs = new URLSearchParams({
+        itemId: focusedItemId,
+        limit: '20',
+        allParties: String(allSuppliersRecent),
+        ...(partyId ? { partyId } : {}),
+      });
+      return apiFetch<{
+        items: { billId: string; billNumber: string; date: string; partyName: string; qty: string; rate: string; totalCost: string; taxRate: string; taxTotal: string }[];
+      }>(`/purchases/recent-rates?${qs}`);
+    },
+    enabled: open && !!focusedItemId,
+  });
+
+  const refreshMasters = React.useCallback(async () => {
+    const [freshItems, freshLedgers] = await Promise.all([
+      syncItemsCache(company),
+      syncLedgersCache(company),
+    ]);
+    setItems(freshItems);
+    setLedgers(freshLedgers);
+    void apiFetch<{ items: NumberSeriesDto[] }>('/number-series').then((r) => setSeriesList(r.items)).catch(() => null);
+  }, [company]);
+
+  React.useEffect(() => {
+    void refreshMasters();
+  }, [refreshMasters, open]);
+
+  React.useEffect(() => {
+    const editParam = sp.get('edit');
+    if (editParam) {
+      void openEdit({ id: editParam } as PurchaseDto);
+      setSp({}, { replace: true });
+    } else if (sp.get('new') === '1') {
+      const pid = sp.get('partyId');
+      resetForm(pid ?? '');
+      setOpen(true);
+      setSp({}, { replace: true });
+    }
+  }, [sp, setSp]);
+
+  function resetForm(pid = '') {
+    setEditingId(null);
+    setEditingBillNo('');
+    setDocType('PURCHASE');
+    setDate(new Date().toISOString().slice(0, 10));
+    setPartyId(pid);
+    setSupNo('');
+    setSupDate('');
+    setFreight('0');
+    setOtherCharges('0');
+    setLines([emptyPurchaseLine()]);
+    setFocusedRowIdx(0);
+    setErr(null);
+  }
+
+  async function openEdit(p: PurchaseDto) {
+    setErr(null);
+    const full = await apiFetch<PurchaseDto>(`/purchases/${p.id}`);
+    setEditingId(full.id);
+    setEditingBillNo(full.billNumber);
+    setDocType(full.docType);
+    setDate(full.date);
+    setPartyId(full.partyId);
+    setSupNo(full.supplierBillNo ?? '');
+    setSupDate(full.supplierBillDate ?? '');
+    setFreight(full.freight);
+    setOtherCharges(full.otherCharges);
+    setFocusedRowIdx(0);
+    setLines(
+      full.lines.map((l) => ({
+        itemId: l.itemId,
+        code: items.find((it) => it.id === l.itemId)?.code ?? '',
+        qty: String(Math.round(Number(l.qty))),
+        rate: l.rate,
+      })),
+    );
+    setOpen(true);
+  }
+
+  async function doCancel(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    await apiFetch(`/purchases/${cancelTarget.id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: cancelReason }),
+    });
+    setCancelTarget(null);
+    setCancelReason('');
+    await qc.invalidateQueries({ queryKey: ['purchases'] });
+    await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+  }
+
+  const previewBillNo = React.useMemo(() => {
+    if (editingId && editingBillNo) return editingBillNo;
+    const s = seriesList.find((x) => x.docType === docType);
+    if (!s) return 'AUTO';
+    const d = new Date(`${date}T00:00:00Z`);
+    const m = d.getUTCMonth();
+    const startYear = m >= 3 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+    return formatSeriesNumber(s.format, {
+      prefix: s.prefix,
+      number: s.nextNumber,
+      fy: financialYearFromStart(startYear),
+      padding: s.padding,
+    });
+  }, [editingId, editingBillNo, seriesList, docType, date]);
+
+  // Sort Sellers first so newly created Sellers appear at the top
+  const sortedSuppliers = React.useMemo(() => {
+    return [...ledgers]
+      .filter((l) => l.isActive)
+      .sort((a, b) => {
+        if (a.category === b.category) return a.name.localeCompare(b.name);
+        return a.category === 'SELLER' ? -1 : 1;
+      });
+  }, [ledgers]);
+
+  const subtotal = lines.reduce((sum, l) => {
+    const q = Number(l.qty) || 0;
+    const r = Number(l.rate) || 0;
+    return sum.plus(new Decimal(q).times(r));
+  }, new Decimal(0));
+  const grandTotal = subtotal.plus(Number(freight) || 0).plus(Number(otherCharges) || 0);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    const valid = lines
+      .map((l) => {
+        const it = items.find((x) => x.id === l.itemId);
+        if (!it) return null;
+        return {
+          itemId: it.id,
+          description: it.name,
+          hsn: it.hsn,
+          gstPercent: it.gstPercent,
+          qty: l.qty,
+          unitId: it.unitId,
+          rate: l.rate,
+          discountPct: '0',
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => !!x);
+
+    if (!partyId || !valid.length) {
+      setErr('Select a supplier and at least one item.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await apiFetch(editingId ? `/purchases/${editingId}` : '/purchases', {
+        method: editingId ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          docType,
+          date,
+          partyId,
+          supplierBillNo: supNo || undefined,
+          supplierBillDate: supDate || undefined,
+          freight: freight || '0',
+          otherCharges: otherCharges || '0',
+          lines: valid,
+        }),
+      });
+      setOpen(false);
+      resetForm();
+      await qc.invalidateQueries({ queryKey: ['purchases'] });
+      await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {!open && (
+        <>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-ink">{t('purchases.title')}</h1>
+          <p className="text-xs text-muted">Purchase, Purchase Return, PO, Inward &amp; RCM</p>
+        </div>
+        <Button
+          onClick={() => {
+            resetForm();
+            setOpen(true);
+          }}
+        >
+          <Plus className="h-4 w-4" /> {t('purchases.newPurchase')}
+        </Button>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+        <div className="flex flex-wrap gap-3 p-3">
+          <div className="min-w-56">
+            <Select label="Party (Supplier)" value={filterPartyId} onChange={(e) => setFilterPartyId(e.target.value)}>
+              <option value="">All Parties</option>
+              {sortedSuppliers.map((l) => (
+                <option key={l.id} value={l.id}>{l.name}</option>
+              ))}
+            </Select>
+          </div>
+          <Select label="Payment Status" value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as 'ALL' | 'OUTSTANDING' | 'PAID')}>
+            <option value="ALL">All</option>
+            <option value="OUTSTANDING">Outstanding</option>
+            <option value="PAID">Paid</option>
+          </Select>
+        </div>
+        <div className="h-[calc(100dvh-295px)] min-h-[260px] overflow-x-auto overflow-y-auto border-t border-border">
+          <table className="w-full border-collapse text-sm">
+            <thead className="sticky top-0 z-10 bg-zebra shadow-sm">
+              <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
+                <th className="px-3 py-2">No</th>
+                <th className="px-3 py-2">Date</th>
+                <th className="px-3 py-2">Type</th>
+                <th className="px-3 py-2">Mode</th>
+                <th className="px-3 py-2">Supplier</th>
+                <th className="px-3 py-2">Supplier Bill</th>
+                <th className="px-3 py-2 text-right">Total</th>
+                <th className="px-3 py-2 text-center">Payment</th>
+                <th className="px-3 py-2 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(listQ.data?.items ?? []).map((p) => (
+                <tr
+                  key={p.id}
+                  onClick={() => void openEdit(p)}
+                  className="cursor-pointer border-b border-border even:bg-zebra/40 hover:bg-zebra"
+                >
+                  <td className="px-3 py-2 font-mono text-xs font-semibold">{p.billNumber}</td>
+                  <td className="px-3 py-2 text-xs tabular-nums">{formatDate(p.date)}</td>
+                  <td className="px-3 py-2"><Badge>{p.docType.replaceAll('_', ' ')}</Badge></td>
+                  <td className="px-3 py-2">
+                    <Badge tone={p.creditCash === 'CASH' ? 'success' : 'info'}>{p.creditCash ?? 'CREDIT'}</Badge>
+                  </td>
+                  <td className="px-3 py-2 font-medium">{p.partyName}</td>
+                  <td className="px-3 py-2 text-xs">{p.supplierBillNo || '—'}</td>
+                  <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(p.total)}</td>
+                  <td className="px-3 py-2 text-center">
+                    {p.paymentStatus === 'OUTSTANDING' ? (
+                      <Badge tone="warning">Pending ₹{formatINR(p.pendingAmount ?? p.total)}</Badge>
+                    ) : (
+                      <Badge tone="success">Paid</Badge>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex justify-end gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={async () => {
+                          const res = await fetch('/api/v1/print/pdf', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify({ billIds: [p.id], paperSize: 'A4', copies: ['Original for Recipient'] }),
+                          });
+                          const blob = await res.blob();
+                          window.open(URL.createObjectURL(blob), '_blank');
+                        }}
+                      >
+                        <Printer className="h-3.5 w-3.5" /> Print
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => void openEdit(p)}>Edit</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setCancelTarget(p)}>Cancel</Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!listQ.data?.items.length && (
+                <tr><td colSpan={9} className="px-3 py-6 text-center text-muted">No purchase entries yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {(() => {
+          const rows = listQ.data?.items ?? [];
+          const totalNetPurchases = rows.reduce((s, p) => s + Number(p.total || 0), 0);
+          const totalOutstanding = rows.reduce(
+            (s, p) => s + (p.paymentStatus === 'OUTSTANDING' ? Number(p.pendingAmount ?? p.total ?? 0) : 0),
+            0,
+          );
+          const totalCredit = rows.reduce((s, p) => s + ((p.creditCash ?? 'CREDIT') === 'CREDIT' ? Number(p.total || 0) : 0), 0);
+          const totalCash = rows.reduce((s, p) => s + (p.creditCash === 'CASH' ? Number(p.total || 0) : 0), 0);
+          return (
+            <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Purchases</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalNetPurchases.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-warning">₹ {formatINR(totalOutstanding.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(totalCredit.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Cash</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(totalCash.toFixed(2))}</div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+        </>
+      )}
+
+      {open && (() => {
+        const selectedSupplier = ledgers.find((l) => l.id === partyId);
+        const totalQty = lines.reduce((s, l) => s + (l.itemId ? Number(l.qty) || 0 : 0), 0);
+        const validLinesCount = lines.filter((l) => l.itemId).length;
+        const estimatedGst = lines.reduce((s, l) => {
+          const it = items.find((x) => x.id === l.itemId);
+          const rowTaxable = (Number(l.qty) || 0) * (Number(l.rate) || 0);
+          return s + (rowTaxable * (Number(it?.gstPercent) || 0)) / 100;
+        }, 0);
+        const netTotal = new Decimal(grandTotal).plus(estimatedGst).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+        return (
+          <form onSubmit={save} className="space-y-3">
+            {err && <div className="rounded border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
+
+            {/* 3-Column Header matching Sales Entry */}
+            <div className="grid gap-3 lg:grid-cols-12">
+              {/* Col 1 (4/12): Supplier */}
+              <div className="flex flex-col justify-between rounded-lg border border-border bg-surface p-3 shadow-sm lg:col-span-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold uppercase tracking-wide text-muted">Supplier Name</label>
+                    <Link to="/ledgers/new" className="text-[11px] font-semibold text-primary hover:underline">
+                      + New Seller
+                    </Link>
+                  </div>
+                  <select
+                    value={partyId}
+                    onChange={(e) => setPartyId(e.target.value)}
+                    required
+                    className="h-9 w-full rounded border border-border bg-surface px-2.5 text-sm font-medium text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/25"
+                  >
+                    <option value="">— Select Supplier —</option>
+                    {sortedSuppliers.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name} ({l.category === 'BUYER' ? 'Customer' : 'Seller'})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="min-h-[34px] text-xs text-muted">
+                    {selectedSupplier ? (
+                      <>
+                        {selectedSupplier.addressLine1}
+                        {selectedSupplier.city ? `, ${selectedSupplier.city}` : ''}
+                        {selectedSupplier.pin ? ` - ${selectedSupplier.pin}` : ''}
+                      </>
+                    ) : (
+                      'Select a supplier to view address and GST details.'
+                    )}
+                  </div>
+                </div>
+                <div className="truncate border-t border-border/60 pt-1.5 text-[11px] text-ink tabular-nums">
+                  {selectedSupplier ? (
+                    <>
+                      <span className="font-semibold">GST:</span> {selectedSupplier.gstin || '—'} ·{' '}
+                      <span className="font-semibold">Cell:</span> {selectedSupplier.mobile} ·{' '}
+                      <span className="font-semibold">State:</span> {selectedSupplier.stateCode || '—'}
+                    </>
+                  ) : (
+                    'GST: — · Cell: — · State: —'
+                  )}
+                </div>
+              </div>
+
+              {/* Col 2 (3/12): Document Details */}
+              <div className="flex flex-col justify-between rounded-lg border border-border bg-surface p-3 shadow-sm lg:col-span-3">
+                <div className="space-y-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-muted">Document Type</label>
+                    <select
+                      value={docType}
+                      onChange={(e) => setDocType(e.target.value)}
+                      disabled={!!editingId}
+                      className="h-9 w-full rounded border border-border bg-surface px-2 text-xs font-semibold text-ink outline-none focus:border-accent"
+                    >
+                      {PURCHASE_DOC_TYPES.map((t) => (
+                        <option key={t} value={t}>{t.replaceAll('_', ' ')}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted">Bill No</label>
+                      <input
+                        value={previewBillNo}
+                        readOnly
+                        className="h-8 w-full rounded border border-border bg-zebra px-2 font-mono text-xs font-semibold text-ink"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted">Bill Date</label>
+                      <input
+                        type="date"
+                        value={date}
+                        onChange={(e) => setDate(e.target.value)}
+                        className="h-8 w-full rounded border border-border bg-surface px-1.5 text-xs text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted">Supplier Bill No</label>
+                      <input
+                        value={supNo}
+                        onChange={(e) => setSupNo(e.target.value)}
+                        placeholder="Optional"
+                        className="h-8 w-full rounded border border-border bg-surface px-2 text-xs text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted">Sup. Bill Date</label>
+                      <input
+                        type="date"
+                        value={supDate}
+                        onChange={(e) => setSupDate(e.target.value)}
+                        className="h-8 w-full rounded border border-border bg-surface px-1.5 text-xs text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Col 3 (5/12): Recent Purchases Panel */}
+              <div className="flex flex-col justify-between rounded-lg border border-border bg-surface p-3 shadow-sm lg:col-span-5">
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                  <span className="font-bold uppercase tracking-wide text-ink">
+                    Recent Purchases
+                  </span>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-muted">
+                    <input
+                      type="checkbox"
+                      checked={allSuppliersRecent}
+                      onChange={(e) => setAllSuppliersRecent(e.target.checked)}
+                    />
+                    All suppliers
+                  </label>
+                </div>
+                <div className="h-[118px] overflow-y-auto rounded border border-border">
+                  {!focusedItemId ? (
+                    <div className="flex h-full items-center justify-center text-xs text-muted">
+                      Select an item row to see previous purchase prices
+                    </div>
+                  ) : !(recentPurchaseQ.data?.items.length) ? (
+                    <div className="flex h-full items-center justify-center text-xs text-muted">
+                      No previous purchases for this item
+                    </div>
+                  ) : (
+                    <table className="w-full text-[11px]">
+                      <thead className="sticky top-0 bg-zebra text-left text-muted">
+                        <tr className="border-b border-border">
+                          <th className="px-2 py-1">Bill No</th>
+                          <th className="px-2 py-1">Date</th>
+                          <th className="px-2 py-1">Supplier</th>
+                          <th className="px-2 py-1 text-right">Qty</th>
+                          <th className="px-2 py-1 text-right">Rate</th>
+                          <th className="px-2 py-1 text-right">Total</th>
+                          <th className="px-2 py-1 text-right">Incl. GST</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {recentPurchaseQ.data.items.map((r, i) => (
+                          <tr
+                            key={`${r.billId}-${i}`}
+                            onClick={() =>
+                              setLines((prev) => prev.map((row, rIdx) => (rIdx === focusedRowIdx ? { ...row, rate: r.rate } : row)))
+                            }
+                            className={`cursor-pointer border-b border-border/60 tabular-nums hover:bg-accent/15 ${i === 0 ? 'bg-emerald-50/70 font-semibold' : ''}`}
+                          >
+                            <td className="px-2 py-1 font-mono">{r.billNumber}</td>
+                            <td className="px-2 py-1">{formatDate(r.date)}</td>
+                            <td className="max-w-[90px] truncate px-2 py-1">{r.partyName}</td>
+                            <td className="px-2 py-1 text-right">{Number(r.qty)}</td>
+                            <td className="px-2 py-1 text-right font-semibold">₹{r.rate}</td>
+                            <td className="px-2 py-1 text-right font-semibold">₹{formatINR(r.totalCost)}</td>
+                            <td className="px-2 py-1 text-right">₹{r.taxRate}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+                <div className="mt-1 flex items-center justify-between text-[11px] text-muted">
+                  <span>Click any recent row to fill Unit Price</span>
+                  <Link to="/items?new=1" className="font-semibold text-primary hover:underline">
+                    + Add New Item
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* Item Grid */}
+            <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
+              <div className="max-h-[300px] overflow-y-auto">
+                <table className="w-full table-fixed border-collapse text-xs">
+                  <thead className="sticky top-0 z-10 bg-zebra text-left text-muted">
+                    <tr className="border-b border-border">
+                      <th className="w-10 px-2 py-2 text-center">Sno</th>
+                      <th className="w-28 px-2 py-2">Code</th>
+                      <th className="w-[36%] px-2 py-2">Item Name</th>
+                      <th className="w-24 px-2 py-2 text-right">Quantity</th>
+                      <th className="w-28 px-2 py-2 text-right">Unit Price</th>
+                      <th className="w-28 px-2 py-2 text-right">Total Cost</th>
+                      <th className="w-20 px-2 py-2 text-center">GST</th>
+                      <th className="w-10 px-1 py-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((l, idx) => {
+                      const it = items.find((x) => x.id === l.itemId);
+                      const rowTotal = new Decimal(Number(l.qty) || 0).times(Number(l.rate) || 0);
+                      return (
+                        <tr
+                          key={idx}
+                          onClick={() => setFocusedRowIdx(idx)}
+                          onFocusCapture={() => setFocusedRowIdx(idx)}
+                          className={`cursor-pointer border-b border-border ${focusedRowIdx === idx ? 'bg-accent/10' : ''}`}
+                        >
+                          <td className="px-2 py-1.5 text-center text-muted tabular-nums">{idx + 1}</td>
+                          <td className="px-1.5 py-1">
+                            <input
+                              type="text"
+                              value={l.code}
+                              placeholder="CODE"
+                              onChange={(e) => {
+                                const v = e.target.value.toUpperCase();
+                                const m = items.find((x) => x.code.toUpperCase() === v);
+                                setLines((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, code: v, ...(m ? { itemId: m.id, rate: m.purchaseRate || r.rate } : {}) } : r,
+                                  ),
+                                );
+                              }}
+                              className="h-7 w-full rounded border border-border bg-surface px-1.5 font-mono text-xs uppercase outline-none focus:border-accent"
+                            />
+                          </td>
+                          <td className="px-1.5 py-1">
+                            <select
+                              value={l.itemId}
+                              onChange={(e) => {
+                                const picked = items.find((x) => x.id === e.target.value);
+                                setLines((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, itemId: e.target.value, code: picked?.code ?? '', rate: picked?.purchaseRate ?? '0.00' } : r,
+                                  ),
+                                );
+                              }}
+                              className="h-7 w-full truncate rounded border border-border bg-surface px-1.5 text-xs outline-none focus:border-accent"
+                            >
+                              <option value="">— Select Item —</option>
+                              {items.filter((x) => x.isActive).map((item) => (
+                                <option key={item.id} value={item.id}>{item.name} ({item.code})</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-1.5 py-1">
+                            <input
+                              type="number"
+                              step="1"
+                              min="1"
+                              inputMode="numeric"
+                              value={l.qty}
+                              onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value.replace(/\D/g, '') } : r)))}
+                              className="h-7 w-full rounded border border-border px-1.5 text-right text-xs tabular-nums outline-none focus:border-accent"
+                            />
+                          </td>
+                          <td className="px-1.5 py-1">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={l.rate}
+                              onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
+                              className="h-7 w-full rounded border border-border px-1.5 text-right text-xs tabular-nums outline-none focus:border-accent"
+                            />
+                          </td>
+                          <td className="px-2 py-1 text-right font-semibold tabular-nums">
+                            ₹ {formatINR(rowTotal)}
+                          </td>
+                          <td className="px-2 py-1 text-center text-[11px] font-medium text-muted">
+                            {it ? `GST ${Number(it.gstPercent)}%` : '—'}
+                          </td>
+                          <td className="px-1 py-1 text-center" onClick={(e) => e.stopPropagation()}>
+                            {lines.length > 1 && (
+                              <button
+                                type="button"
+                                title="Remove row"
+                                onClick={() => setLines((p) => p.filter((_, i) => i !== idx))}
+                                className="rounded p-1 text-danger hover:bg-zebra cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="border-t-2 border-amber-300 bg-amber-100 text-xs font-bold text-ink">
+                      <td className="px-2 py-2" colSpan={3}>
+                        Items ({validLinesCount})
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextIdx = lines.length;
+                            setLines((p) => [...p, emptyPurchaseLine()]);
+                            setFocusedRowIdx(nextIdx);
+                          }}
+                          className="ml-3 rounded border border-amber-400 bg-white/80 px-2 py-0.5 text-[11px] font-semibold hover:bg-white"
+                        >
+                          + Add Line
+                        </button>
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums">{totalQty}</td>
+                      <td className="px-2 py-2"></td>
+                      <td className="px-2 py-2 text-right tabular-nums">₹ {formatINR(subtotal)}</td>
+                      <td className="px-2 py-2 text-right text-[11px] font-normal text-muted" colSpan={2}>
+                        Est. GST ₹{formatINR(estimatedGst.toFixed(2))}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Bottom Totals & Actions Card */}
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface p-3 shadow-sm">
+              <div className="flex flex-wrap items-center gap-6">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-muted">Net Total</div>
+                  <div className="text-2xl font-extrabold tabular-nums text-danger">₹ {formatINR(netTotal)}</div>
+                  <div className="text-[11px] text-muted tabular-nums">
+                    Subtotal ₹{formatINR(subtotal)} · GST ₹{formatINR(estimatedGst.toFixed(2))}
+                  </div>
+                </div>
+                <div className="w-28">
+                  <Input label="Freight" type="number" step="0.01" value={freight} onChange={(e) => setFreight(e.target.value)} />
+                </div>
+                <div className="w-28">
+                  <Input label="Other Charges" type="number" step="0.01" value={otherCharges} onChange={(e) => setOtherCharges(e.target.value)} />
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+                  Exit
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? t('common.saving') : editingId ? t('purchases.updatePurchase') : t('purchases.savePurchase')}
+                </Button>
+              </div>
+            </div>
+          </form>
+        );
+      })()}
+
+      <Modal open={!!cancelTarget} title={`Cancel Purchase ${cancelTarget?.billNumber ?? ''}`} onClose={() => setCancelTarget(null)}>
+        <form onSubmit={doCancel} className="space-y-3">
+          <p className="text-xs text-muted">Cancelled purchases keep their number, reverse stock movements, and log to the audit trail.</p>
+          <Input label="Cancellation Reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} required minLength={2} autoFocus />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setCancelTarget(null)}>Close</Button>
+            <Button type="submit" variant="danger">Confirm Cancel</Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

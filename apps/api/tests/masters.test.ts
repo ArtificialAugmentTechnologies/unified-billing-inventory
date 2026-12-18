@@ -245,8 +245,9 @@ describe('masters and settings (BR-11, Q-02/Q-07/Q-09)', () => {
   });
 
   it('only lets the next number move forward', async () => {
-    const s = ((await a.get('/api/v1/number-series')).body.items as { id: string; docType: string }[]).find((x) => x.docType === 'SALE_GST')!;
-    await a.put(`/api/v1/number-series/${s.id}`).send({ prefix: '', format: '{number}/{fy}', padding: 0, nextNumber: 386 }).expect(200);
+    const s = ((await a.get('/api/v1/number-series')).body.items as { id: string; docType: string; nextNumber: number }[]).find((x) => x.docType === 'SALE_GST')!;
+    const forwardTarget = Math.max(386, s.nextNumber + 10);
+    await a.put(`/api/v1/number-series/${s.id}`).send({ prefix: '', format: '{number}/{fy}', padding: 0, nextNumber: forwardTarget }).expect(200);
     await a.put(`/api/v1/number-series/${s.id}`).send({ prefix: '', format: '{number}/{fy}', padding: 0, nextNumber: 10 }).expect(409);
     await a.put(`/api/v1/number-series/${s.id}`).send({ prefix: '', format: 'no-number-token', padding: 0 }).expect(422);
   });

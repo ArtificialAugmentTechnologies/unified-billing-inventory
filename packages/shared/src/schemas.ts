@@ -15,7 +15,12 @@ const optionalText = (max: number) => z.preprocess(emptyToUndef, z.string().trim
 
 // ---------- Auth ----------
 export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email('Enter a valid Gmail')
+    .refine((v) => v.endsWith('@gmail.com'), 'Enter a valid Gmail'),
   password: z.string().min(1).max(200),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
@@ -62,14 +67,11 @@ export const DRCR = ['DR', 'CR'] as const;
 export const ledgerInputSchema = z.object({
   name: ledgerNameSchema,
   category: z.enum(PARTY_CATEGORIES),
-  addressLine1: z.string().trim().min(1).max(120),
-  addressLine2: optionalText(120),
-  addressLine3: optionalText(120),
-  addressLine4: optionalText(120),
-  city: optionalText(80),
-  pin: z.preprocess(emptyToUndef, z.string().regex(/^\d{6}$/, 'PIN must be 6 digits').optional()),
-  stateCode: optionalText(3),
-  country: z.string().trim().min(1).max(60).default('India'),
+  addressLine1: z.string().trim().min(1).max(300),
+  city: optionalText(100),
+  pin: optionalText(20),
+  stateCode: optionalText(64),
+  country: z.string().trim().min(1).max(100).default('India'),
   gstin: gstinSchema,
   mobile: z.string().trim().min(5).max(20),
   whatsappNumber: z.preprocess(
@@ -82,25 +84,39 @@ export const ledgerInputSchema = z.object({
   ),
   whatsappConsent: z.boolean().default(false),
   doNotRemind: z.boolean().default(false),
-  preferredLanguage: z.enum(['EN', 'TA']).default('EN'),
   email: z.preprocess(emptyToUndef, z.string().trim().email().optional()),
-  creditDays: z.number().int().min(0).max(365).optional(),
-  creditLimit: moneyString.optional(),
   areaId: z.string().uuid().optional(),
   priceListId: z.string().uuid().optional(),
   openingBalance: z.object({ amount: moneyString, type: z.enum(DRCR) }).default({ amount: '0', type: 'DR' }),
+}).superRefine((v, ctx) => {
+  if (v.country.trim().toUpperCase() === 'INDIA' && v.pin && !/^\d{6}$/.test(v.pin)) {
+    ctx.addIssue({ code: 'custom', path: ['pin'], message: 'PIN must be 6 digits' });
+  }
 });
 export type LedgerInput = z.infer<typeof ledgerInputSchema>;
 
-export const ledgerSchema = ledgerInputSchema
-  .omit({ openingBalance: true })
-  .extend({
-    id: z.string().uuid(),
-    region: z.enum(REGIONS),
-    isActive: z.boolean(),
-    hasTransactions: z.boolean(),
-    openingBalance: z.object({ amount: moneyString, type: z.enum(DRCR) }),
-  });
+export const ledgerSchema = z.object({
+  id: z.string().uuid(),
+  name: ledgerNameSchema,
+  category: z.enum(PARTY_CATEGORIES),
+  addressLine1: z.string(),
+  city: z.string().optional(),
+  pin: z.string().optional(),
+  stateCode: z.string().optional(),
+  country: z.string(),
+  gstin: z.string().optional(),
+  mobile: z.string(),
+  whatsappNumber: z.string().optional(),
+  whatsappConsent: z.boolean(),
+  doNotRemind: z.boolean(),
+  email: z.string().optional(),
+  areaId: z.string().uuid().optional(),
+  priceListId: z.string().uuid().optional(),
+  region: z.enum(REGIONS),
+  isActive: z.boolean(),
+  hasTransactions: z.boolean(),
+  openingBalance: z.object({ amount: moneyString, type: z.enum(DRCR) }),
+});
 export type Ledger = z.infer<typeof ledgerSchema>;
 
 // ---------- Item ----------
@@ -139,4 +155,132 @@ export const apiErrorSchema = z.object({
     message: z.string(),
     details: z.unknown().optional(),
   }),
+});
+
+// ---------- Bills (Sales & Purchases) ----------
+export const SALES_DOC_TYPES = [
+  'SALE_GST',
+  'SALE_HARDWARE',
+  'SALE_EXPORT',
+  'ESTIMATE',
+  'QUOTATION',
+  'SALES_ORDER',
+  'DELIVERY_CHALLAN',
+  'SALE_RETURN',
+] as const;
+
+export const PURCHASE_DOC_TYPES = [
+  'PURCHASE',
+  'PURCHASE_RETURN',
+  'PURCHASE_ORDER',
+  'INWARD',
+  'RCM',
+] as const;
+
+export const ALL_BILL_DOC_TYPES = [...SALES_DOC_TYPES, ...PURCHASE_DOC_TYPES] as const;
+
+export const transportDetailsSchema = z
+  .object({
+    orderNo: optionalText(60),
+    orderDate: optionalText(20),
+    lrNo: optionalText(60),
+    lrDate: optionalText(20),
+    dispatchedThrough: optionalText(80),
+    vehicleNo: optionalText(30),
+    deliveryNote: optionalText(80),
+    termsOfPayment: optionalText(80),
+    destination: optionalText(80),
+    billOfLading: optionalText(80),
+    placeOfSupply: optionalText(80),
+    ewayBillNo: optionalText(40),
+    referenceNo: optionalText(60),
+    otherReference: optionalText(80),
+  })
+  .optional();
+
+export const billLineInputSchema = z.object({
+  itemId: z.string().uuid(),
+  description: z.string().trim().min(1).max(200),
+  hsn: z.string().trim().regex(/^\d{4,8}$/, 'HSN must be 4-8 digits'),
+  gstPercent: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/),
+  qty: qtyString,
+  unitId: z.string().uuid(),
+  rate: moneyString,
+  discountPct: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/).default('0'),
+});
+
+export const billInputSchema = z.object({
+  docType: z.enum(ALL_BILL_DOC_TYPES),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  partyId: z.string().uuid(),
+  shipToId: z.string().uuid().optional().nullable(),
+  counter: z.string().trim().min(1).max(40).default('Main Counter'),
+  saleType: z.enum(['RETAIL', 'WHOLESALE', 'EXPORT']).default('WHOLESALE'),
+  creditCash: z.enum(['CREDIT', 'CASH']).default('CREDIT'),
+  supplierBillNo: optionalText(60),
+  supplierBillDate: z.preprocess(emptyToUndef, z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()),
+  freight: moneyString.default('0'),
+  otherCharges: moneyString.default('0'),
+  received: moneyString.default('0'),
+  transport: transportDetailsSchema,
+  lines: z.array(billLineInputSchema).min(1, 'At least one line item is required').max(200),
+});
+export type BillInput = z.infer<typeof billInputSchema>;
+
+export const cancelBillSchema = z.object({
+  reason: z.string().trim().min(2, 'Cancellation reason is required').max(300),
+});
+
+// ---------- Stock & Production ----------
+export const stockAdjustmentSchema = z.object({
+  itemId: z.string().uuid(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  qty: qtyString,
+  rate: moneyString.default('0'),
+  note: z.string().trim().min(1).max(200),
+});
+
+export const bomInputSchema = z.object({
+  items: z.array(z.object({ rawItemId: z.string().uuid(), qtyPerUnit: qtyString })).max(50),
+});
+
+export const productionInputSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  finishedItemId: z.string().uuid(),
+  qtyProduced: qtyString,
+  note: optionalText(200),
+  inputs: z.array(z.object({ rawItemId: z.string().uuid(), qtyConsumed: qtyString })).min(1).max(50),
+});
+
+// ---------- Vouchers ----------
+export const VOUCHER_DOC_TYPES = [
+  'RECEIPT',
+  'PAYMENT',
+  'JOURNAL',
+  'CONTRA',
+  'DEBIT_NOTE',
+  'CREDIT_NOTE',
+] as const;
+
+export const voucherInputSchema = z.object({
+  docType: z.enum(VOUCHER_DOC_TYPES),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  narration: optionalText(300),
+  lines: z
+    .array(
+      z.object({
+        ledgerId: z.string().uuid(),
+        type: z.enum(DRCR),
+        amount: moneyString,
+      }),
+    )
+    .min(2),
+  allocations: z
+    .array(
+      z.object({
+        billId: z.string().uuid(),
+        amount: moneyString,
+      }),
+    )
+    .optional(),
 });

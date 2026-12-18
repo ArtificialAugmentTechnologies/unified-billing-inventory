@@ -1,0 +1,3 @@
+CREATE DATABASE IF NOT EXISTS ubi_system CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS ubi_angalamman CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS ubi_bhagavathi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

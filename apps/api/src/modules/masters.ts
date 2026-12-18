@@ -79,6 +79,8 @@ export const settingSchemas = {
   defaultOverdueDays: z.number().int().min(0).max(365),
   /** Bill print defaults */
   defaultPaperSize: z.enum(['A4', 'HALF_A4']),
+  /** UI language preference */
+  uiLanguage: z.enum(['en', 'ta']),
 } as const;
 
 export type SettingKey = keyof typeof settingSchemas;
@@ -94,6 +96,7 @@ export const SETTING_DEFAULTS: Record<SettingKey, unknown> = {
   reminderSchedule: { firstAfterDays: 1, repeatEveryDays: 7, maxPerPartyPerMonth: 4 },
   defaultOverdueDays: 30,
   defaultPaperSize: 'A4',
+  uiLanguage: 'en',
 };
 
 export function masterRoutes(): Router {
@@ -194,7 +197,7 @@ export function masterRoutes(): Router {
     const db = req.db!;
     const b = req.body as z.infer<typeof seriesBody>;
     const out = await db.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ nextNumber: number }[]>`SELECT "nextNumber" FROM "NumberSeries" WHERE "id" = ${req.params.id as string}::uuid FOR UPDATE`;
+      const rows = await tx.$queryRaw<{ nextNumber: number }[]>`SELECT nextNumber FROM NumberSeries WHERE id = ${req.params.id as string} FOR UPDATE`;
       const cur = rows[0];
       if (!cur) throw notFound('Series not found');
       if (b.nextNumber !== undefined && b.nextNumber < cur.nextNumber) throw conflict(`Next number can only move forward (currently ${cur.nextNumber}) to avoid duplicates`);

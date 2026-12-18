@@ -1,0 +1,1577 @@
+import React from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { del, get, set } from 'idb-keyval';
+import {
+  calculateBill,
+  Decimal,
+  financialYearFromStart,
+  formatDate,
+  formatINR,
+  formatSeriesNumber,
+  SALES_DOC_TYPES,
+} from '@ubi/shared';
+import type { TaxMode } from '@ubi/shared';
+import {
+  ClipboardPaste,
+  Copy,
+  FileText,
+  Package,
+  Plus,
+  Printer,
+  Trash2,
+  Truck,
+} from 'lucide-react';
+import { apiFetch, isServerReachable, subscribeConnection } from '../lib/api';
+import { getCachedItems, getCachedLedgers, syncItemsCache, syncLedgersCache } from '../lib/cache';
+import type { ItemDto, LedgerDto, MeDto } from '../lib/types';
+import { Badge, Button, Input, Modal, Select } from '../components/ui';
+
+interface GridLine {
+  itemId: string;
+  code: string;
+  description: string;
+  hsn: string;
+  gstPercent: string;
+  qty: string;
+  unitId: string;
+  unit: string;
+  rate: string;
+  discountPct: string;
+}
+
+const emptyLine = (): GridLine => ({
+  itemId: '',
+  code: '',
+  description: '',
+  hsn: '',
+  gstPercent: '18.00',
+  qty: '1',
+  unitId: '',
+  unit: '',
+  rate: '0.00',
+  discountPct: '0',
+});
+
+interface BillDto {
+  id: string;
+  docType: string;
+  billNumber: string;
+  date: string;
+  partyId: string;
+  partyName: string;
+  shipToId: string | null;
+  region: string;
+  taxMode: TaxMode;
+  counter: string;
+  saleType: 'RETAIL' | 'WHOLESALE' | 'EXPORT';
+  creditCash: 'CREDIT' | 'CASH';
+  received: string;
+  pendingAmount?: string;
+  paymentStatus?: 'OUTSTANDING' | 'PAID';
+  total: string;
+  roundOff: string;
+  taxable: string;
+  cgst: string;
+  sgst: string;
+  igst: string;
+  status: string;
+  transport?: Record<string, string>;
+  lines: {
+    itemId: string;
+    description: string;
+    hsn: string;
+    gstPercent: string;
+    qty: string;
+    unitId: string;
+    unit: string;
+    rate: string;
+    discountPct: string;
+  }[];
+}
+
+interface RecentRateRow {
+  billId: string;
+  billNumber: string;
+  seriesNumber: number;
+  date: string;
+  docType: string;
+  partyId: string;
+  partyName: string;
+  qty: string;
+  rate: string;
+  totalCost?: string;
+  taxRate: string;
+  gstPercent: string;
+  discountPct: string;
+  discountAmt: string;
+}
+
+interface NumberSeriesDto {
+  docType: string;
+  prefix: string;
+  format: string;
+  padding: number;
+  nextNumber: number;
+}
+
+const DOC_TYPE_LABELS: Record<string, string> = {
+  SALE_GST: 'TAX INVOICE',
+  ESTIMATE: 'ESTIMATE',
+  QUOTATION: 'QUOTATION',
+  SALES_ORDER: 'SALES ORDER',
+  DELIVERY_CHALLAN: 'DELIVERY CHALLAN',
+  SALE_RETURN: 'SALE RETURN',
+  SALE_EXPORT: 'EXPORT',
+  SALE_HARDWARE: 'HARDWARE',
+};
+
+export function SalesPage() {
+  const qc = useQueryClient();
+  const [sp, setSp] = useSearchParams();
+  const me = qc.getQueryData<MeDto>(['me']);
+  const company = me?.selectedCompany;
+
+  const [mode, setMode] = React.useState<'list' | 'entry'>(() => (sp.get('new') === '1' || sp.get('edit') ? 'entry' : 'list'));
+  const [editingId, setEditingId] = React.useState<string | null>(() => sp.get('edit'));
+  const [printBill, setPrintBill] = React.useState<BillDto | null>(null);
+  const [savedNotice, setSavedNotice] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    const editParam = sp.get('edit');
+    if (editParam) {
+      setEditingId(editParam);
+      setMode('entry');
+      setSp({}, { replace: true });
+    } else if (sp.get('new') === '1') {
+      setEditingId(null);
+      setMode('entry');
+      setSp({}, { replace: true });
+    }
+  }, [sp, setSp]);
+
+  return mode === 'list' ? (
+    <SalesList
+      savedNotice={savedNotice}
+      onDismissNotice={() => setSavedNotice(null)}
+      onNew={() => {
+        setSavedNotice(null);
+        setEditingId(null);
+        setMode('entry');
+      }}
+      onEdit={(b) => {
+        setSavedNotice(null);
+        setEditingId(b.id);
+        setMode('entry');
+      }}
+      onPrint={(b) => setPrintBill(b)}
+      printBill={printBill}
+      onClosePrint={() => setPrintBill(null)}
+    />
+  ) : (
+    <SalesEntry
+      company={company ?? 'ANGALAMMAN'}
+      editingId={editingId}
+      onDone={(saved) => {
+        setMode('list');
+        if (saved) setSavedNotice(`Saved bill ${saved.billNumber} (₹ ${formatINR(saved.total)})`);
+      }}
+      onCancel={() => setMode('list')}
+    />
+  );
+}
+
+function SalesList({
+  savedNotice,
+  onDismissNotice,
+  onNew,
+  onEdit,
+  onPrint,
+  printBill,
+  onClosePrint,
+}: {
+  savedNotice: string | null;
+  onDismissNotice: () => void;
+  onNew: () => void;
+  onEdit: (b: BillDto) => void;
+  onPrint: (b: BillDto) => void;
+  printBill: BillDto | null;
+  onClosePrint: () => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const me = qc.getQueryData<MeDto>(['me']);
+  const company = me?.selectedCompany;
+  const [q, setQ] = React.useState('');
+  const [docType, setDocType] = React.useState('');
+  const [partyId, setPartyId] = React.useState('');
+  const [paymentStatus, setPaymentStatus] = React.useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
+  const [ledgers, setLedgers] = React.useState<LedgerDto[]>([]);
+  const [cancelTarget, setCancelTarget] = React.useState<BillDto | null>(null);
+  const [cancelReason, setCancelReason] = React.useState('');
+
+  React.useEffect(() => {
+    if (!company) return;
+    void getCachedLedgers(company).then((l) => { if (l.length) setLedgers(l); });
+    void syncLedgersCache(company).then(setLedgers).catch(() => null);
+  }, [company]);
+
+  const listQ = useQuery({
+    queryKey: ['sales', q, docType, partyId, paymentStatus],
+    queryFn: () => {
+      const p = new URLSearchParams({ pageSize: '50' });
+      if (q.trim()) p.set('q', q.trim());
+      if (docType) p.set('docType', docType);
+      if (partyId) p.set('partyId', partyId);
+      if (paymentStatus !== 'ALL') p.set('paymentStatus', paymentStatus);
+      return apiFetch<{ items: BillDto[]; total: number }>(`/sales?${p}`);
+    },
+  });
+
+  async function doCancel(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    await apiFetch(`/sales/${cancelTarget.id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: cancelReason }),
+    });
+    setCancelTarget(null);
+    setCancelReason('');
+    await qc.invalidateQueries({ queryKey: ['sales'] });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-ink">{t('sales.title')}</h1>
+          <p className="text-xs text-muted">{listQ.data ? `${listQ.data.total} document(s)` : t('app.loading')}</p>
+        </div>
+        <Button onClick={onNew}>
+          <Plus className="h-4 w-4" /> {t('sales.newBill')}
+        </Button>
+      </div>
+
+      {savedNotice && (
+        <div className="flex items-center justify-between rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs font-medium text-success">
+          <span>{savedNotice}</span>
+          <button type="button" onClick={onDismissNotice} className="ml-4 underline">Dismiss</button>
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+        <div className="flex flex-wrap gap-3 p-3">
+          <div className="flex-1 min-w-56">
+            <Input label="Search Bill No / Party" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. 386 or Murugan" />
+          </div>
+          <Select label="Party" value={partyId} onChange={(e) => setPartyId(e.target.value)}>
+            <option value="">All Parties</option>
+            {ledgers.filter((l) => l.isActive).map((l) => (
+              <option key={l.id} value={l.id}>{l.name}</option>
+            ))}
+          </Select>
+          <Select label="Document Type" value={docType} onChange={(e) => setDocType(e.target.value)}>
+            <option value="">All Sales Docs</option>
+            {SALES_DOC_TYPES.map((t) => (
+              <option key={t} value={t}>{t.replaceAll('_', ' ')}</option>
+            ))}
+          </Select>
+          <Select label="Payment Status" value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as 'ALL' | 'OUTSTANDING' | 'PAID')}>
+            <option value="ALL">All</option>
+            <option value="OUTSTANDING">Outstanding</option>
+            <option value="PAID">Paid</option>
+          </Select>
+        </div>
+
+        <div className="h-[calc(100dvh-295px)] min-h-[260px] overflow-x-auto overflow-y-auto border-t border-border">
+          <table className="w-full border-collapse text-sm">
+            <thead className="sticky top-0 z-10 bg-zebra shadow-sm">
+              <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
+                <th className="px-3 py-2">Bill No</th>
+                <th className="px-3 py-2">Date</th>
+                <th className="px-3 py-2">Type</th>
+                <th className="px-3 py-2">Mode</th>
+                <th className="px-3 py-2">Party</th>
+                <th className="px-3 py-2 text-right">Total</th>
+                <th className="px-3 py-2 text-center">Payment</th>
+                <th className="px-3 py-2 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(listQ.data?.items ?? []).map((b) => (
+                <tr
+                  key={b.id}
+                  onClick={() => onEdit(b)}
+                  className="cursor-pointer border-b border-border even:bg-zebra/40 hover:bg-zebra"
+                >
+                  <td className="px-3 py-2 font-mono text-xs font-semibold">{b.billNumber}</td>
+                  <td className="px-3 py-2 tabular-nums text-xs">{formatDate(b.date)}</td>
+                  <td className="px-3 py-2"><Badge>{b.docType.replaceAll('_', ' ')}</Badge></td>
+                  <td className="px-3 py-2">
+                    <Badge tone={b.creditCash === 'CASH' ? 'success' : 'info'}>{b.creditCash}</Badge>
+                  </td>
+                  <td className="px-3 py-2 font-medium">{b.partyName}</td>
+                  <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(b.total)}</td>
+                  <td className="px-3 py-2 text-center">
+                    {b.paymentStatus === 'OUTSTANDING' ? (
+                      <Badge tone="warning">Pending ₹{formatINR(b.pendingAmount ?? b.total)}</Badge>
+                    ) : (
+                      <Badge tone="success">Paid</Badge>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex justify-end gap-1.5">
+                      <Button size="sm" variant="secondary" onClick={() => onPrint(b)} className="whitespace-nowrap">
+                        <Printer className="h-3.5 w-3.5" /> Print
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => onEdit(b)}>Edit</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setCancelTarget(b)}>Cancel</Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!listQ.data?.items.length && (
+                <tr><td colSpan={8} className="px-3 py-8 text-center text-muted">No bills yet. Click "New Sales Bill" to start.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {(() => {
+          const rows = listQ.data?.items ?? [];
+          const totalNetSales = rows.reduce((s, b) => s + Number(b.total || 0), 0);
+          const totalOutstanding = rows.reduce(
+            (s, b) => s + (b.paymentStatus === 'OUTSTANDING' ? Number(b.pendingAmount ?? b.total ?? 0) : 0),
+            0,
+          );
+          const totalCredit = rows.reduce((s, b) => s + (b.creditCash === 'CREDIT' ? Number(b.total || 0) : 0), 0);
+          const totalCash = rows.reduce((s, b) => s + (b.creditCash === 'CASH' ? Number(b.total || 0) : 0), 0);
+          return (
+            <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Sales</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalNetSales.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-warning">₹ {formatINR(totalOutstanding.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(totalCredit.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Cash</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(totalCash.toFixed(2))}</div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+
+      <Modal open={!!cancelTarget} title={`Cancel Bill ${cancelTarget?.billNumber ?? ''}`} onClose={() => setCancelTarget(null)}>
+        <form onSubmit={doCancel} className="space-y-3">
+          <p className="text-xs text-muted">Bills are never silently deleted. Stock movements will be reversed and logged (BR-13).</p>
+          <Input label="Cancellation Reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} required minLength={2} autoFocus />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setCancelTarget(null)}>Close</Button>
+            <Button type="submit" variant="danger">Confirm Cancel</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <PrintShareModal bill={printBill} onClose={onClosePrint} />
+    </div>
+  );
+}
+
+function SalesEntry({
+  company,
+  editingId,
+  onDone,
+  onCancel,
+}: {
+  company: string;
+  editingId: string | null;
+  onDone: (saved?: BillDto) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const draftKey = `ubi_sales_draft_${company}`;
+  const [items, setItems] = React.useState<ItemDto[]>([]);
+  const [ledgers, setLedgers] = React.useState<LedgerDto[]>([]);
+  const [rules, setRules] = React.useState<Record<string, TaxMode>>({ PRIMARY: 'CGST_SGST', SECONDARY: 'IGST', THIRD: 'EXEMPT' });
+  const [estimateEnabled, setEstimateEnabled] = React.useState(true);
+  const [seriesList, setSeriesList] = React.useState<NumberSeriesDto[]>([]);
+  const [editingBillNumber, setEditingBillNumber] = React.useState<string>('');
+
+  const [docType, setDocType] = React.useState<string>(company === 'BHAGAVATHI' ? 'SALE_HARDWARE' : 'SALE_GST');
+  const [date, setDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [partyId, setPartyId] = React.useState('');
+  const [partyQuery, setPartyQuery] = React.useState('');
+  const [partyDropOpen, setPartyDropOpen] = React.useState(false);
+  const [partyHighlight, setPartyHighlight] = React.useState(0);
+  const [shipToId, setShipToId] = React.useState('');
+  const [counter, setCounter] = React.useState('Main Counter');
+  const [saleType, setSaleType] = React.useState<'RETAIL' | 'WHOLESALE' | 'EXPORT'>('WHOLESALE');
+  const [creditCash, setCreditCash] = React.useState<'CREDIT' | 'CASH'>('CREDIT');
+  const [freight, setFreight] = React.useState('0');
+  const [otherCharges, setOtherCharges] = React.useState('0');
+  const [received, setReceived] = React.useState('0');
+  const [lines, setLines] = React.useState<GridLine[]>([emptyLine()]);
+  const [focusedRowIdx, setFocusedRowIdx] = React.useState(0);
+  const [transport, setTransport] = React.useState<Record<string, string>>({});
+  const [addonsOpen, setAddonsOpen] = React.useState(false);
+  const [optionOpen, setOptionOpen] = React.useState(false);
+  const [pasteOpen, setPasteOpen] = React.useState(false);
+  const [pasteText, setPasteText] = React.useState('');
+  const [discountOpen, setDiscountOpen] = React.useState(false);
+  const [billDiscMode, setBillDiscMode] = React.useState<'PCT' | 'AMT'>('PCT');
+  const [billDiscVal, setBillDiscVal] = React.useState('0');
+
+  const [allPartiesRecent, setAllPartiesRecent] = React.useState(false);
+  const [recentData, setRecentData] = React.useState<{ items: RecentRateRow[]; lastPurchaseCost: string | null }>({ items: [], lastPurchaseCost: null });
+  const [recentHighlight, setRecentHighlight] = React.useState(0);
+  const [inspectItemId, setInspectItemId] = React.useState<string | null>(null);
+
+  const inspectItemQ = useQuery({
+    queryKey: ['item-stock-ledger', inspectItemId],
+    queryFn: () =>
+      apiFetch<{
+        item: { code: string; name: string; unit: string };
+        rows: { id: string; date: string; sourceType: string; qty: string; rate: string; balance: string; note: string | null }[];
+        currentStock: string;
+      }>(`/stock/items/${inspectItemId}/ledger`),
+    enabled: !!inspectItemId,
+  });
+
+  const [partyBal, setPartyBal] = React.useState<{ amount: string; type: string } | null>(null);
+  const [lastRates, setLastRates] = React.useState<Record<string, { rate: string }>>({});
+  const [err, setErr] = React.useState<string | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const [draftNotice, setDraftNotice] = React.useState<string | null>(null);
+
+  const headerRefs = React.useRef<Record<string, HTMLElement | null>>({});
+  const cellRefs = React.useRef<Record<string, HTMLInputElement | HTMLSelectElement | null>>({});
+  const recentPanelRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    const loadMasters = async () => {
+      const [freshItems, freshLedgers] = await Promise.all([
+        syncItemsCache(company as never).catch(() => getCachedItems(company as never)),
+        syncLedgersCache(company as never).catch(() => getCachedLedgers(company as never)),
+      ]);
+      setItems(freshItems);
+      setLedgers(freshLedgers);
+
+      if (!editingId) {
+        const d = await get<{ partyId: string; partyQuery?: string; docType: string; date: string; lines: GridLine[] }>(draftKey);
+        if (d && d.lines?.some((l) => l.itemId)) {
+          const itemById = new Map(freshItems.map((it) => [it.id, it]));
+          const itemByCode = new Map(freshItems.map((it) => [it.code.toUpperCase(), it]));
+          const validParty = freshLedgers.find((l) => l.id === d.partyId)
+            ?? (d.partyQuery ? freshLedgers.find((l) => l.name.toUpperCase() === d.partyQuery!.toUpperCase()) : undefined);
+
+          const remappedLines = d.lines
+            .map((l) => {
+              if (!l.itemId) return l;
+              const match = itemById.get(l.itemId) ?? (l.code ? itemByCode.get(l.code.toUpperCase()) : undefined);
+              if (!match) return null;
+              return { ...l, itemId: match.id, unitId: match.unitId, unit: match.unit };
+            })
+            .filter((x): x is GridLine => x !== null);
+
+          if (remappedLines.some((l) => l.itemId) && (validParty || !d.partyId)) {
+            if (validParty) {
+              setPartyId(validParty.id);
+              setPartyQuery(validParty.name);
+            }
+            setDocType(d.docType);
+            setDate(d.date);
+            setLines(remappedLines);
+            setDraftNotice('Restored unsaved local draft (BR-12).');
+          } else {
+            await del(draftKey);
+          }
+        }
+      }
+    };
+
+    void loadMasters();
+    void apiFetch<{ rules: { region: string; taxMode: TaxMode }[] }>('/tax-config/region-rules').then((r) => {
+      setRules(Object.fromEntries(r.rules.map((x) => [x.region, x.taxMode])));
+    });
+    void apiFetch<{ estimateEnabled: boolean }>('/settings').then((s) => setEstimateEnabled(s.estimateEnabled));
+    void apiFetch<{ items: NumberSeriesDto[] }>('/number-series').then((r) => setSeriesList(r.items)).catch(() => null);
+
+    if (editingId) {
+      void apiFetch<BillDto>(`/sales/${editingId}`).then((b) => {
+        setDocType(b.docType);
+        setEditingBillNumber(b.billNumber);
+        setDate(b.date);
+        setPartyId(b.partyId);
+        setPartyQuery(b.partyName);
+        setShipToId(b.shipToId ?? '');
+        setCounter(b.counter);
+        setSaleType(b.saleType);
+        setCreditCash(b.creditCash);
+        setReceived(b.received);
+        setTransport(b.transport ?? {});
+        setLines(
+          b.lines.map((l) => ({
+            itemId: l.itemId,
+            code: '',
+            description: l.description,
+            hsn: l.hsn,
+            gstPercent: l.gstPercent,
+            qty: String(Math.round(Number(l.qty))),
+            unitId: l.unitId,
+            unit: l.unit,
+            rate: l.rate,
+            discountPct: l.discountPct,
+          })),
+        );
+      });
+    }
+  }, [company, editingId, draftKey]);
+
+  React.useEffect(() => {
+    if (!items.length) return;
+    setLines((prev) =>
+      prev.some((l) => l.itemId && !l.code)
+        ? prev.map((l) => (l.itemId && !l.code ? { ...l, code: items.find((it) => it.id === l.itemId)?.code ?? '' } : l))
+        : prev,
+    );
+  }, [items]);
+
+  React.useEffect(() => {
+    if (!editingId && partyId && !partyQuery) {
+      const p = ledgers.find((l) => l.id === partyId);
+      if (p) setPartyQuery(p.name);
+    }
+  }, [ledgers, partyId, partyQuery, editingId]);
+
+  React.useEffect(() => {
+    if (editingId) return;
+    if (lines.some((l) => l.itemId)) {
+      void set(draftKey, { partyId, partyQuery, docType, date, lines });
+    }
+  }, [partyId, partyQuery, docType, date, lines, editingId, draftKey]);
+
+  React.useEffect(() => {
+    if (!partyId) {
+      setPartyBal(null);
+      setLastRates({});
+      return;
+    }
+    void apiFetch<{ amount: string; type: string }>(`/ledgers/${partyId}/balance`).then(setPartyBal).catch(() => null);
+    void apiFetch<{ rates: Record<string, { rate: string }> }>(`/ledgers/${partyId}/last-rates`).then((r) => setLastRates(r.rates)).catch(() => null);
+  }, [partyId]);
+
+  const focusedItemId = lines[focusedRowIdx]?.itemId ?? '';
+
+  React.useEffect(() => {
+    if (!focusedItemId) {
+      setRecentData({ items: [], lastPurchaseCost: null });
+      return;
+    }
+    const qs = new URLSearchParams({
+      itemId: focusedItemId,
+      limit: '20',
+      allParties: String(allPartiesRecent),
+      ...(partyId ? { partyId } : {}),
+    });
+    void apiFetch<{ items: RecentRateRow[]; lastPurchaseCost: string | null }>(`/sales/recent-rates?${qs}`)
+      .then((res) => {
+        setRecentData(res);
+        setRecentHighlight(0);
+      })
+      .catch(() => null);
+  }, [focusedItemId, partyId, allPartiesRecent]);
+
+  const activeLedgers = React.useMemo(() => ledgers.filter((l) => l.isActive), [ledgers]);
+  const filteredLedgers = React.useMemo(() => {
+    const q = partyQuery.trim().toUpperCase();
+    if (!q) return activeLedgers.slice(0, 30);
+    return activeLedgers.filter((l) => l.name.includes(q) || (l.city ?? '').toUpperCase().includes(q)).slice(0, 30);
+  }, [activeLedgers, partyQuery]);
+
+  const party = ledgers.find((l) => l.id === partyId);
+  const taxMode: TaxMode = party ? (rules[party.region] ?? 'CGST_SGST') : 'CGST_SGST';
+
+  const previewBillNo = React.useMemo(() => {
+    if (editingId && editingBillNumber) return editingBillNumber;
+    const s = seriesList.find((x) => x.docType === docType);
+    if (!s) return 'AUTO';
+    const d = new Date(`${date}T00:00:00Z`);
+    const m = d.getUTCMonth();
+    const startYear = m >= 3 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+    return formatSeriesNumber(s.format, {
+      prefix: s.prefix,
+      number: s.nextNumber,
+      fy: financialYearFromStart(startYear),
+      padding: s.padding,
+    });
+  }, [editingId, editingBillNumber, seriesList, docType, date]);
+
+  const validCalcLines = lines
+    .filter((l) => l.itemId && Number(l.qty) > 0)
+    .map((l) => ({
+      itemId: l.itemId,
+      description: l.description,
+      hsn: l.hsn,
+      gstPercent: l.gstPercent,
+      qty: l.qty || '0',
+      unitId: l.unitId,
+      rate: l.rate || '0',
+      discountPct: l.discountPct || '0',
+    }));
+
+  const calc = calculateBill({
+    lines: validCalcLines,
+    taxMode,
+    freight: freight || '0',
+    otherCharges: otherCharges || '0',
+    isEstimate: docType === 'ESTIMATE',
+  });
+
+  const totalQty = React.useMemo(
+    () => lines.reduce((acc, l) => (l.itemId ? acc.plus(l.qty || 0) : acc), new Decimal(0)),
+    [lines],
+  );
+  const totalDiscAmt = React.useMemo(
+    () => calc.lines.reduce((acc, l) => acc.plus(l.discountAmt), new Decimal(0)),
+    [calc.lines],
+  );
+  const netTotalDec = new Decimal(calc.total || 0);
+  const balanceDec = netTotalDec.minus(received || 0);
+
+  function selectParty(l: LedgerDto) {
+    setPartyId(l.id);
+    setPartyQuery(l.name);
+    setPartyDropOpen(false);
+    setTimeout(() => headerRefs.current.docType?.focus(), 10);
+  }
+
+  function selectItem(idx: number, itemId: string) {
+    const it = items.find((x) => x.id === itemId);
+    if (!it) return;
+    const autoRate = lastRates[it.id]?.rate ?? it.saleRate;
+    setLines((prev) =>
+      prev.map((row, i) =>
+        i === idx
+          ? {
+              ...row,
+              itemId: it.id,
+              code: it.code,
+              description: it.printName || it.name,
+              hsn: it.hsn,
+              gstPercent: it.gstPercent,
+              unitId: it.unitId,
+              unit: it.unit,
+              rate: autoRate,
+            }
+          : row,
+      ),
+    );
+    setFocusedRowIdx(idx);
+  }
+
+  function updateLine(idx: number, patch: Partial<GridLine>) {
+    setLines((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  }
+
+  function applyRecentRow(r: RecentRateRow) {
+    updateLine(focusedRowIdx, { rate: r.rate, discountPct: r.discountPct });
+    cellRefs.current[`rate-${focusedRowIdx}`]?.focus();
+  }
+
+  function handleGridKey(e: React.KeyboardEvent, idx: number, field: 'code' | 'item' | 'qty' | 'rate') {
+    if (e.key === 'F4') {
+      e.preventDefault();
+      recentPanelRef.current?.focus();
+      return;
+    }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (field === 'code') {
+      const codeNeedle = (lines[idx]?.code ?? '').trim().toUpperCase();
+      if (codeNeedle) {
+        const match = items.find((x) => x.code.toUpperCase() === codeNeedle);
+        if (match) {
+          selectItem(idx, match.id);
+          cellRefs.current[`qty-${idx}`]?.focus();
+          return;
+        }
+      }
+      cellRefs.current[`item-${idx}`]?.focus();
+    } else if (field === 'item') {
+      cellRefs.current[`qty-${idx}`]?.focus();
+    } else if (field === 'qty') {
+      cellRefs.current[`rate-${idx}`]?.focus();
+    } else if (field === 'rate') {
+      if (idx === lines.length - 1) {
+        setLines((prev) => [...prev, emptyLine()]);
+      }
+      setFocusedRowIdx(idx + 1);
+      setTimeout(() => cellRefs.current[`code-${idx + 1}`]?.focus(), 20);
+    }
+  }
+
+  function applyBillDiscount() {
+    const val = new Decimal(billDiscVal || 0);
+    if (val.lt(0)) return;
+    if (billDiscMode === 'PCT') {
+      const pct = val.gt(100) ? new Decimal(100) : val;
+      setLines((prev) => prev.map((l) => (l.itemId ? { ...l, discountPct: pct.toFixed(2) } : l)));
+    } else {
+      const grossTotal = lines.reduce(
+        (s, l) => (l.itemId ? s.plus(new Decimal(l.qty || 0).times(l.rate || 0)) : s),
+        new Decimal(0),
+      );
+      if (grossTotal.gt(0)) {
+        const pct = val.div(grossTotal).times(100);
+        const clamped = pct.gt(100) ? new Decimal(100) : pct;
+        setLines((prev) => prev.map((l) => (l.itemId ? { ...l, discountPct: clamped.toFixed(2) } : l)));
+      }
+    }
+    setDiscountOpen(false);
+  }
+
+  async function copyPreviousBill() {
+    if (!partyId) {
+      setErr('Select a party first to copy their previous bill.');
+      return;
+    }
+    try {
+      const prev = await apiFetch<BillDto>(`/sales/party/${partyId}/previous`);
+      setLines(
+        prev.lines.map((l) => ({
+          itemId: l.itemId,
+          code: items.find((it) => it.id === l.itemId)?.code ?? '',
+          description: l.description,
+          hsn: l.hsn,
+          gstPercent: l.gstPercent,
+          qty: String(Number(l.qty)),
+          unitId: l.unitId,
+          unit: l.unit,
+          rate: l.rate,
+          discountPct: l.discountPct,
+        })),
+      );
+      setDraftNotice(`Copied ${prev.lines.length} line(s) from bill ${prev.billNumber}.`);
+      setOptionOpen(false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'No previous bill found');
+    }
+  }
+
+  function applyExcelPaste() {
+    const rows = pasteText.split(/\r?\n/).map((r) => r.trim()).filter(Boolean);
+    const parsed: GridLine[] = [];
+    for (const r of rows) {
+      const [codeOrName = '', qtyStr = '1', rateStr] = r.split(/\t|,/);
+      const needle = codeOrName.trim().toLowerCase();
+      const it = items.find((x) => x.code.toLowerCase() === needle || x.name.toLowerCase().includes(needle));
+      if (!it) continue;
+      parsed.push({
+        itemId: it.id,
+        code: it.code,
+        description: it.printName || it.name,
+        hsn: it.hsn,
+        gstPercent: it.gstPercent,
+        qty: qtyStr.trim() || '1',
+        unitId: it.unitId,
+        unit: it.unit,
+        rate: rateStr?.trim() || lastRates[it.id]?.rate || it.saleRate,
+        discountPct: '0',
+      });
+    }
+    if (parsed.length) setLines(parsed);
+    setPasteOpen(false);
+    setPasteText('');
+  }
+
+  const saveBillAction = React.useCallback(async (overrideDocType?: string) => {
+    setErr(null);
+    if (!partyId) {
+      setErr('Select a party.');
+      return;
+    }
+    if (!validCalcLines.length) {
+      setErr('Add at least one item.');
+      return;
+    }
+    const effectiveDocType = overrideDocType ?? docType;
+    const payload = {
+      docType: effectiveDocType,
+      date,
+      partyId,
+      shipToId: shipToId || null,
+      counter,
+      saleType,
+      creditCash,
+      freight: freight || '0',
+      otherCharges: otherCharges || '0',
+      received: received || '0',
+      transport,
+      lines: validCalcLines,
+    };
+
+    if (!isServerReachable()) {
+      await set(`${draftKey}_pending`, payload);
+      setDraftNotice('Offline: bill queued locally and will auto-save when connection returns (BR-12).');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const saved = await apiFetch<BillDto>(editingId ? `/sales/${editingId}` : '/sales', {
+        method: editingId ? 'PUT' : 'POST',
+        body: JSON.stringify(payload),
+      });
+      await del(draftKey);
+      await del(`${draftKey}_pending`);
+      await qc.invalidateQueries({ queryKey: ['sales'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+      onDone(saved);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  }, [partyId, validCalcLines, docType, date, shipToId, counter, saleType, creditCash, freight, otherCharges, received, transport, draftKey, editingId, qc, onDone]);
+
+  React.useEffect(() => {
+    return subscribeConnection((online) => {
+      if (!online) return;
+      void get<Record<string, unknown>>(`${draftKey}_pending`).then(async (p) => {
+        if (!p) return;
+        try {
+          const saved = await apiFetch<BillDto>('/sales', { method: 'POST', body: JSON.stringify(p) });
+          await del(`${draftKey}_pending`);
+          await del(draftKey);
+          await qc.invalidateQueries({ queryKey: ['sales'] });
+          onDone(saved);
+        } catch {
+          /* retry next reconnect */
+        }
+      });
+    });
+  }, [draftKey, qc, onDone]);
+
+  const activeItems = React.useMemo(() => items.filter((i) => i.isActive), [items]);
+
+  return (
+    <div className="space-y-3">
+      {err && <div className="rounded bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
+      {draftNotice && (
+        <div className="flex items-center justify-between rounded bg-info/10 px-3 py-2 text-xs text-info">
+          <span>{draftNotice}</span>
+          <button
+            type="button"
+            onClick={() => {
+              void del(draftKey);
+              setDraftNotice(null);
+              setPartyId('');
+              setPartyQuery('');
+              setLines([emptyLine()]);
+            }}
+            className="ml-3 font-semibold underline cursor-pointer"
+          >
+            Clear Draft
+          </button>
+        </div>
+      )}
+
+      {/* 3-Column Header on 12-col CSS Grid (single row at >=1100px, right panel stacks below <1100px) */}
+      <div className="grid grid-cols-1 gap-3 min-[1100px]:grid-cols-12">
+        {/* COLUMN 1 (4/12): PARTY */}
+        <div className="min-w-0 rounded-xl border border-border bg-surface p-3 shadow-sm min-[1100px]:col-span-4">
+          <div className="relative">
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">
+              {t('sales.partyName')}
+            </label>
+            <input
+              type="text"
+              autoFocus
+              value={partyQuery}
+              placeholder="TYPE PARTY NAME..."
+              className="mt-1 h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-sm font-semibold uppercase text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+              onFocus={() => setPartyDropOpen(true)}
+              onBlur={() => setTimeout(() => setPartyDropOpen(false), 150)}
+              onChange={(e) => {
+                setPartyQuery(e.target.value.toUpperCase());
+                setPartyDropOpen(true);
+                setPartyHighlight(0);
+                if (!e.target.value) setPartyId('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setPartyDropOpen(true);
+                  setPartyHighlight((h) => Math.min(h + 1, Math.max(0, filteredLedgers.length - 1)));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setPartyHighlight((h) => Math.max(0, h - 1));
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const chosen = filteredLedgers[partyHighlight] ?? filteredLedgers[0];
+                  if (partyDropOpen && chosen) selectParty(chosen);
+                  else headerRefs.current.docType?.focus();
+                }
+              }}
+            />
+            {partyDropOpen && filteredLedgers.length > 0 && (
+              <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-52 overflow-y-auto rounded-lg border border-border bg-surface shadow-lg">
+                {filteredLedgers.map((l, idx) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      selectParty(l);
+                    }}
+                    className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-xs ${
+                      idx === partyHighlight ? 'bg-accent/15 font-semibold text-ink' : 'hover:bg-zebra'
+                    }`}
+                  >
+                    <span className="truncate">{l.name}</span>
+                    <span className="ml-2 shrink-0 text-[10px] text-muted">{l.city ?? l.region}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-2 h-10 overflow-hidden text-xs text-muted">
+            {party ? (
+              <p className="line-clamp-2 leading-snug" title={`${party.addressLine1}${party.city ? `, ${party.city}` : ''}${party.pin ? ` - ${party.pin}` : ''}`}>
+                {party.addressLine1}
+                {party.city ? `, ${party.city}` : ''}
+                {party.pin ? ` - ${party.pin}` : ''}
+              </p>
+            ) : (
+              <p className="italic text-muted/70">Address will appear here</p>
+            )}
+          </div>
+
+          <div className="mt-1.5 flex h-6 items-center justify-between gap-2 border-t border-border/60 pt-1 text-[11px] text-ink">
+            <span className="truncate">
+              <b>GST:</b> {party?.gstin || '—'} · <b>Cell:</b> {party?.mobile || '—'} · <b>State:</b> {party?.stateCode || '—'}
+            </span>
+            {partyBal && (
+              <span className="shrink-0 font-semibold tabular-nums text-primary">
+                Bal: ₹{formatINR(partyBal.amount)} {partyBal.type}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* COLUMN 2 (3/12): DOCUMENT DETAILS */}
+        <div className="min-w-0 rounded-xl border border-border bg-surface p-3 shadow-sm min-[1100px]:col-span-3">
+          <div className="space-y-2">
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">
+                {t('sales.docType')}
+              </label>
+              <select
+                ref={(el) => { headerRefs.current.docType = el; }}
+                value={docType}
+                onChange={(e) => setDocType(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    headerRefs.current.billType?.focus();
+                  }
+                }}
+                className="mt-1 h-9 w-full rounded-lg border border-border bg-surface px-2 text-xs font-semibold text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+              >
+                {SALES_DOC_TYPES.filter((t) => (t === 'ESTIMATE' ? estimateEnabled : true)).map((t) => (
+                  <option key={t} value={t}>
+                    {DOC_TYPE_LABELS[t] ?? t.replaceAll('_', ' ')}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">{t('sales.billType')}</label>
+                <select
+                  ref={(el) => { headerRefs.current.billType = el; }}
+                  value={creditCash}
+                  onChange={(e) => setCreditCash(e.target.value as 'CREDIT' | 'CASH')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      headerRefs.current.salesType?.focus();
+                    }
+                  }}
+                  className="mt-0.5 h-8 w-full rounded-lg border border-border bg-surface px-2 text-xs text-ink outline-none focus:border-accent"
+                >
+                  <option value="CREDIT">Credit</option>
+                  <option value="CASH">Cash</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">{t('sales.salesType')}</label>
+                <select
+                  ref={(el) => { headerRefs.current.salesType = el; }}
+                  value={saleType}
+                  onChange={(e) => setSaleType(e.target.value as 'RETAIL' | 'WHOLESALE' | 'EXPORT')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      headerRefs.current.billDate?.focus();
+                    }
+                  }}
+                  className="mt-0.5 h-8 w-full rounded-lg border border-border bg-surface px-2 text-xs text-ink outline-none focus:border-accent"
+                >
+                  <option value="WHOLESALE">Wholesale</option>
+                  <option value="RETAIL">Retail</option>
+                  <option value="EXPORT">Export</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">{t('sales.billNo')}</label>
+                <input
+                  type="text"
+                  readOnly
+                  value={previewBillNo}
+                  className="mt-0.5 h-8 w-full rounded-lg border border-border bg-zebra px-2 font-mono text-xs font-bold text-ink"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">{t('sales.billDate')}</label>
+                <input
+                  ref={(el) => { headerRefs.current.billDate = el; }}
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      cellRefs.current['code-0']?.focus();
+                    }
+                  }}
+                  className="mt-0.5 h-8 w-full rounded-lg border border-border bg-surface px-2 text-xs text-ink outline-none focus:border-accent"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* COLUMN 3 (5/12): RECENT SALES PANEL */}
+        <div
+          ref={recentPanelRef}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (!recentData.items.length) return;
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setRecentHighlight((h) => Math.min(h + 1, recentData.items.length - 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setRecentHighlight((h) => Math.max(0, h - 1));
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              const row = recentData.items[recentHighlight];
+              if (row) applyRecentRow(row);
+            }
+          }}
+          className="flex h-[178px] min-w-0 flex-col rounded-xl border border-border bg-surface p-2.5 shadow-sm outline-none focus:ring-2 focus:ring-accent/30 min-[1100px]:col-span-5"
+        >
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-ink">
+              {t('sales.recentSales')} <span className="font-normal text-muted">(F4)</span>
+            </span>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-muted">
+              <input
+                type="checkbox"
+                checked={allPartiesRecent}
+                onChange={(e) => setAllPartiesRecent(e.target.checked)}
+              />
+              {t('sales.allParties')}
+            </label>
+          </div>
+
+          <div className="flex-1 overflow-y-auto rounded border border-border">
+            {!focusedItemId ? (
+              <div className="flex h-full items-center justify-center text-xs text-muted">
+                Select an item to see previous sales
+              </div>
+            ) : !recentData.items.length ? (
+              <div className="flex h-full items-center justify-center text-xs text-muted">
+                No previous sales for this item
+              </div>
+            ) : (
+              <table className="w-full table-fixed border-collapse text-[11px]">
+                <thead className="sticky top-0 z-10 bg-zebra text-left text-muted">
+                  <tr className="border-b border-border">
+                    <th className="w-[20%] px-1 py-1">Bill No</th>
+                    <th className="w-[16%] px-1 py-1">Date</th>
+                    <th className="w-[9%] px-1 py-1 text-right">Qty</th>
+                    <th className="w-[13%] px-1 py-1 text-right">Rate</th>
+                    <th className="w-[14%] px-1 py-1 text-right">Total</th>
+                    <th className="w-[13%] px-1 py-1 text-right">Tax Rate</th>
+                    <th className="w-[7%] px-1 py-1 text-right">Dis%</th>
+                    <th className="w-[8%] px-1 py-1 text-right">Dis</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentData.items.map((r, i) => (
+                    <tr
+                      key={`${r.billId}-${i}`}
+                      onClick={() => applyRecentRow(r)}
+                      className={`cursor-pointer border-b border-border/60 tabular-nums ${
+                        i === recentHighlight
+                          ? 'bg-accent/15 font-semibold'
+                          : i === 0
+                            ? 'bg-emerald-50/70'
+                            : 'hover:bg-zebra'
+                      }`}
+                    >
+                      <td className="truncate px-1 py-1 font-mono" title={r.partyName}>
+                        {r.billNumber}
+                        {i === 0 && (
+                          <span className="ml-1 rounded bg-success/20 px-1 text-[9px] font-bold text-success">
+                            Latest
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-1 py-1">{formatDate(r.date)}</td>
+                      <td className="px-1 py-1 text-right">{Number(r.qty)}</td>
+                      <td className="px-1 py-1 text-right font-semibold">{r.rate}</td>
+                      <td className="px-1 py-1 text-right font-semibold">{r.totalCost ?? new Decimal(r.qty).times(r.rate).toFixed(2)}</td>
+                      <td className="px-1 py-1 text-right">{r.taxRate}</td>
+                      <td className="px-1 py-1 text-right">{Number(r.discountPct)}</td>
+                      <td className="px-1 py-1 text-right">{r.discountAmt}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="mt-1 flex items-center justify-between text-[11px] text-muted">
+            <span>
+              Last purchase cost:{' '}
+              <b className="tabular-nums text-ink">
+                {recentData.lastPurchaseCost ? `₹ ${formatINR(recentData.lastPurchaseCost)}` : '—'}
+              </b>
+            </span>
+            {party && (
+              <Badge tone={party.region === 'PRIMARY' ? 'success' : party.region === 'SECONDARY' ? 'warning' : 'info'}>
+                {party.region} ({taxMode})
+              </Badge>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ITEM GRID */}
+      <div className="rounded-xl border border-border bg-surface shadow-sm">
+        <div className="max-h-[300px] overflow-y-auto overflow-x-auto">
+          <table className="w-full table-fixed border-collapse text-xs">
+            <thead className="sticky top-0 z-10 bg-zebra text-left text-muted shadow-sm">
+              <tr className="border-b border-border">
+                <th className="w-12 px-2 py-2">{t('sales.sno')}</th>
+                <th className="w-28 px-2 py-2">{t('sales.code')}</th>
+                <th className="w-[30%] px-2 py-2">{t('sales.itemName')}</th>
+                <th className="w-20 px-2 py-2 text-right">{t('sales.qty')}</th>
+                <th className="w-24 px-2 py-2 text-right">{t('sales.rate')}</th>
+                <th className="w-28 px-2 py-2 text-right">{t('sales.amount')}</th>
+                <th className="w-24 px-2 py-2 text-right">{t('sales.disAmt')}</th>
+                <th className="w-24 px-2 py-2 text-center">{t('sales.tax')}</th>
+                <th className="w-20 px-1 py-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line, idx) => {
+                const qtyNum = Number(line.qty) || 0;
+                const rateNum = Number(line.rate) || 0;
+                const discPctNum = Number(line.discountPct) || 0;
+                const gross = qtyNum * rateNum;
+                const discAmt = (gross * discPctNum) / 100;
+                const lineTaxable = gross - discAmt;
+                const gstMultiplier = docType === 'ESTIMATE' ? 1 : 1 + (Number(line.gstPercent) || 0) / 100;
+                const lineAmt = lineTaxable * gstMultiplier;
+
+                return (
+                  <tr
+                    key={idx}
+                    onClick={() => setFocusedRowIdx(idx)}
+                    onFocus={() => setFocusedRowIdx(idx)}
+                    className={`cursor-pointer border-b border-border ${focusedRowIdx === idx ? 'bg-accent/10' : ''}`}
+                  >
+                    <td className="px-2 py-1.5 text-center text-muted tabular-nums">{idx + 1}</td>
+                    <td className="px-1.5 py-1">
+                      <input
+                        ref={(el) => { cellRefs.current[`code-${idx}`] = el; }}
+                        type="text"
+                        value={line.code}
+                        placeholder="CODE"
+                        onChange={(e) => updateLine(idx, { code: e.target.value.toUpperCase() })}
+                        onKeyDown={(e) => handleGridKey(e, idx, 'code')}
+                        className="h-7 w-full rounded border border-border bg-surface px-1.5 font-mono text-xs uppercase outline-none focus:border-accent"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1">
+                      <select
+                        ref={(el) => { cellRefs.current[`item-${idx}`] = el; }}
+                        value={line.itemId}
+                        onChange={(e) => selectItem(idx, e.target.value)}
+                        onKeyDown={(e) => handleGridKey(e, idx, 'item')}
+                        className="h-7 w-full truncate rounded border border-border bg-surface px-1.5 text-xs outline-none focus:border-accent"
+                      >
+                        <option value="">— Select Item —</option>
+                        {activeItems.map((it) => (
+                          <option key={it.id} value={it.id}>
+                            {it.name} ({it.code})
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-1.5 py-1">
+                      <input
+                        ref={(el) => { cellRefs.current[`qty-${idx}`] = el; }}
+                        type="number"
+                        step="1"
+                        min="1"
+                        inputMode="numeric"
+                        value={line.qty}
+                        onChange={(e) => updateLine(idx, { qty: e.target.value.replace(/\D/g, '') })}
+                        onKeyDown={(e) => handleGridKey(e, idx, 'qty')}
+                        className="h-7 w-full rounded border border-border px-1.5 text-right text-xs tabular-nums outline-none focus:border-accent"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1">
+                      <input
+                        ref={(el) => { cellRefs.current[`rate-${idx}`] = el; }}
+                        type="number"
+                        step="0.01"
+                        value={line.rate}
+                        onChange={(e) => updateLine(idx, { rate: e.target.value })}
+                        onKeyDown={(e) => handleGridKey(e, idx, 'rate')}
+                        className="h-7 w-full rounded border border-border px-1.5 text-right text-xs tabular-nums outline-none focus:border-accent"
+                      />
+                    </td>
+                    <td className="px-2 py-1 text-right font-semibold tabular-nums">
+                      {line.itemId ? formatINR(lineAmt.toFixed(2)) : '0.00'}
+                    </td>
+                    <td className="px-2 py-1 text-right tabular-nums text-muted">
+                      {line.itemId ? formatINR(discAmt.toFixed(2)) : '0.00'}
+                    </td>
+                    <td className="px-2 py-1 text-center text-[11px] font-medium text-muted">
+                      {line.itemId ? (docType === 'ESTIMATE' ? 'NIL' : `GST ${Number(line.gstPercent)}%`) : '—'}
+                    </td>
+                    <td className="px-1 py-1 text-center" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-center gap-0.5">
+                        {line.itemId && (
+                          <button
+                            type="button"
+                            onClick={() => setInspectItemId(line.itemId)}
+                            className="rounded p-1 text-primary hover:bg-zebra cursor-pointer"
+                            title="View Product Details & Stock"
+                          >
+                            <Package className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {lines.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                            className="rounded p-1 text-muted hover:text-danger cursor-pointer"
+                            title="Remove row"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              {/* Yellow Footer Row */}
+              <tr className="border-t-2 border-amber-300 bg-amber-100 text-xs font-bold text-ink">
+                <td className="px-2 py-2" colSpan={3}>
+                  Items ({validCalcLines.length})
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextIdx = lines.length;
+                      setLines((p) => [...p, emptyLine()]);
+                      setFocusedRowIdx(nextIdx);
+                    }}
+                    className="ml-3 rounded border border-amber-400 bg-white/80 px-2 py-0.5 text-[11px] font-semibold hover:bg-white"
+                  >
+                    + Add Line
+                  </button>
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums">{totalQty.toFixed(0)}</td>
+                <td className="px-2 py-2"></td>
+                <td className="px-2 py-2 text-right tabular-nums">₹ {formatINR(calc.total)}</td>
+                <td className="px-2 py-2 text-right tabular-nums">₹ {formatINR(totalDiscAmt.toFixed(2))}</td>
+                <td colSpan={2} className="px-2 py-2 text-right text-[11px] font-normal text-muted">
+                  Taxable ₹{formatINR(calc.taxable)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      {/* BOTTOM TOTALS & BUTTONS */}
+      <div className="rounded-xl border border-border bg-surface p-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-6">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wide text-muted">{t('sales.netTotal')}</div>
+              <div className="text-2xl font-extrabold tabular-nums text-danger">
+                ₹ {formatINR(calc.total)}
+              </div>
+              <div className="text-[11px] tabular-nums text-muted">
+                {t('sales.roundOff')}: {calc.roundOff}
+                {Number(calc.cgst) > 0 && ` · CGST ₹${formatINR(calc.cgst)}`}
+                {Number(calc.sgst) > 0 && ` · SGST ₹${formatINR(calc.sgst)}`}
+                {Number(calc.igst) > 0 && ` · IGST ₹${formatINR(calc.igst)}`}
+              </div>
+            </div>
+
+            <div className="w-32">
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">{t('sales.received')}</label>
+              <input
+                type="number"
+                step="0.01"
+                value={received}
+                onChange={(e) => setReceived(e.target.value)}
+                className="mt-0.5 h-9 w-full rounded-lg border border-border px-2.5 text-right text-sm font-semibold tabular-nums outline-none focus:border-accent"
+              />
+            </div>
+
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">{t('sales.balance')}</div>
+              <div className="text-xl font-bold tabular-nums text-info">
+                ₹ {formatINR(balanceDec.toFixed(2))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" disabled={saving} onClick={() => void saveBillAction('DELIVERY_CHALLAN')}>
+              Dc
+            </Button>
+            <Button size="sm" variant="secondary" disabled={saving} onClick={() => void saveBillAction('QUOTATION')}>
+              Quotation
+            </Button>
+            <Button size="sm" variant="secondary" disabled={saving} onClick={() => void saveBillAction('SALES_ORDER')}>
+              Order
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setAddonsOpen(true)}>
+              <Truck className="h-3.5 w-3.5" /> Addons
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setOptionOpen(true)}>
+              Option
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setDiscountOpen(true)}>
+              {t('sales.discount')}
+            </Button>
+            <Button disabled={saving} onClick={() => void saveBillAction()}>
+              {saving ? t('common.saving') : editingId ? t('common.edit') : t('common.save')}
+            </Button>
+            <Button variant="ghost" onClick={onCancel}>
+              {t('common.exit')}
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Addons Modal (Transport / E-Way + Freight + Other Charges) */}
+      <Modal open={addonsOpen} title="Addons: Transport, Freight & Other Charges" onClose={() => setAddonsOpen(false)}>
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label="Freight" type="number" step="0.01" value={freight} onChange={(e) => setFreight(e.target.value)} />
+            <Input label="Other Charges" type="number" step="0.01" value={otherCharges} onChange={(e) => setOtherCharges(e.target.value)} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              ['orderNo', 'Order No'], ['orderDate', 'Order Date'],
+              ['lrNo', 'LR / Bill of Lading No'], ['lrDate', 'LR Date'],
+              ['dispatchedThrough', 'Dispatched Through'], ['vehicleNo', 'Vehicle No'],
+              ['deliveryNote', 'Delivery Note'], ['termsOfPayment', 'Terms of Payment'],
+              ['destination', 'Destination'], ['placeOfSupply', 'Place of Supply'],
+              ['ewayBillNo', 'E-Way Bill No'], ['referenceNo', 'Reference No'],
+            ].map(([k, lbl]) => (
+              <Input
+                key={k}
+                label={lbl}
+                value={transport[k!] ?? ''}
+                onChange={(e) => setTransport((t) => ({ ...t, [k!]: e.target.value }))}
+              />
+            ))}
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={() => setAddonsOpen(false)}>Done</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Option Modal (Copy Previous Bill / Paste from Excel) */}
+      <Modal open={optionOpen} title="Bill Options" onClose={() => setOptionOpen(false)}>
+        <div className="space-y-3">
+          <Button variant="secondary" className="w-full justify-start" onClick={copyPreviousBill}>
+            <Copy className="h-4 w-4" /> Copy Previous Bill for Selected Party
+          </Button>
+          <Button
+            variant="secondary"
+            className="w-full justify-start"
+            onClick={() => {
+              setOptionOpen(false);
+              setPasteOpen(true);
+            }}
+          >
+            <ClipboardPaste className="h-4 w-4" /> Paste Lines from Excel
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Paste Excel Modal */}
+      <Modal open={pasteOpen} title="Paste Lines from Excel" onClose={() => setPasteOpen(false)}>
+        <div className="space-y-3">
+          <p className="text-xs text-muted">Paste rows with columns: <code>ItemCodeOrName [Tab] Qty [Tab] Rate(optional)</code></p>
+          <textarea
+            rows={6}
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+            className="w-full rounded border border-border p-2 text-xs font-mono"
+            placeholder={'BS-HERO-001\t25\t850\nLH-HONDA-001\t10'}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setPasteOpen(false)}>Cancel</Button>
+            <Button onClick={applyExcelPaste}>Apply Lines</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Discount Modal (Bill-level % or Amount) */}
+      <Modal open={discountOpen} title="Bill Discount" onClose={() => setDiscountOpen(false)}>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Select label="Discount Type" value={billDiscMode} onChange={(e) => setBillDiscMode(e.target.value as 'PCT' | 'AMT')}>
+              <option value="PCT">Percentage (%)</option>
+              <option value="AMT">Amount (₹)</option>
+            </Select>
+            <Input label="Value" type="number" step="0.01" value={billDiscVal} onChange={(e) => setBillDiscVal(e.target.value)} autoFocus />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDiscountOpen(false)}>Cancel</Button>
+            <Button onClick={applyBillDiscount}>Apply Discount</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Product Details & Stock Modal */}
+      <Modal open={!!inspectItemId} wide title={`Product Details: ${inspectItemQ.data?.item.name ?? ''}`} onClose={() => setInspectItemId(null)}>
+        {(() => {
+          const itemMeta = items.find((x) => x.id === inspectItemId);
+          return (
+            <div className="space-y-3">
+              <div className="grid gap-2 rounded-lg bg-zebra p-3 text-xs sm:grid-cols-4">
+                <div>Code: <b className="font-mono">{itemMeta?.code ?? inspectItemQ.data?.item.code}</b></div>
+                <div>HSN: <b className="font-mono">{itemMeta?.hsn ?? '—'}</b></div>
+                <div>Sale Rate: <b className="tabular-nums">₹ {itemMeta ? formatINR(itemMeta.saleRate) : '—'}</b></div>
+                <div>Remaining Stock: <b className="text-primary tabular-nums">{inspectItemQ.data?.currentStock ?? '—'} {inspectItemQ.data?.item.unit}</b></div>
+              </div>
+              <div className="max-h-64 overflow-y-auto rounded border border-border">
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-zebra text-left">
+                    <tr className="border-b border-border">
+                      <th className="px-2 py-1.5">Date</th>
+                      <th className="px-2 py-1.5">Source</th>
+                      <th className="px-2 py-1.5 text-right">Qty</th>
+                      <th className="px-2 py-1.5 text-right">Rate</th>
+                      <th className="px-2 py-1.5 text-right">Balance</th>
+                      <th className="px-2 py-1.5">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(inspectItemQ.data?.rows ?? []).slice().reverse().map((m) => (
+                      <tr key={m.id} className="border-b border-border">
+                        <td className="px-2 py-1 tabular-nums">{formatDate(m.date)}</td>
+                        <td className="px-2 py-1"><Badge>{m.sourceType.replaceAll('_', ' ')}</Badge></td>
+                        <td className={`px-2 py-1 text-right tabular-nums font-semibold ${Number(m.qty) < 0 ? 'text-danger' : 'text-success'}`}>
+                          {Number(m.qty) > 0 ? `+${m.qty}` : m.qty}
+                        </td>
+                        <td className="px-2 py-1 text-right tabular-nums">₹ {formatINR(m.rate)}</td>
+                        <td className="px-2 py-1 text-right tabular-nums">{m.balance}</td>
+                        <td className="px-2 py-1 text-muted">{m.note ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+    </div>
+  );
+}
+
+function PrintShareModal({ bill, onClose }: { bill: BillDto | null; onClose: () => void }) {
+  const [paperSize, setPaperSize] = React.useState<'A4' | 'HALF_A4'>('A4');
+  const [copies, setCopies] = React.useState<string[]>(['Original for Recipient']);
+
+  if (!bill) return null;
+
+  async function openPdf() {
+    const res = await fetch('/api/v1/print/pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ billIds: [bill!.id], paperSize, copies }),
+    });
+    const blob = await res.blob();
+    window.open(URL.createObjectURL(blob), '_blank');
+  }
+
+  function toggleCopy(label: string) {
+    setCopies((prev) => (prev.includes(label) ? (prev.length > 1 ? prev.filter((x) => x !== label) : prev) : [...prev, label]));
+  }
+
+  return (
+    <Modal open={!!bill} title={`Print — ${bill.billNumber}`} onClose={onClose}>
+      <div className="space-y-4">
+        <Select label="Paper Size" value={paperSize} onChange={(e) => setPaperSize(e.target.value as 'A4' | 'HALF_A4')}>
+          <option value="A4">Full A4</option>
+          <option value="HALF_A4">Half A4</option>
+        </Select>
+        <div className="space-y-1.5">
+          <div className="text-xs font-medium text-muted">Copy Labels (Top-Right Stamp)</div>
+          {['Original for Recipient', 'Duplicate for Transporter', 'Triplicate for Supplier', 'Office Copy'].map((lbl) => (
+            <label key={lbl} className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={copies.includes(lbl)} onChange={() => toggleCopy(lbl)} /> {lbl}
+            </label>
+          ))}
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button size="sm" variant="secondary" onClick={onClose}>Close</Button>
+          <Button size="sm" onClick={openPdf} className="whitespace-nowrap"><FileText className="h-3.5 w-3.5" /> Print / Preview PDF</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

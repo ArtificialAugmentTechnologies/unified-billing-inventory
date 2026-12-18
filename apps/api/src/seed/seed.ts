@@ -24,8 +24,8 @@ const SERIES: Record<CompanyCode, SeriesSeed[]> = {
 };
 
 const OTHER_DOCS: DocType[] = [
-  'QUOTATION', 'SALES_ORDER', 'DELIVERY_CHALLAN', 'SALE_RETURN', 'PURCHASE', 'PURCHASE_RETURN', 'PURCHASE_ORDER',
-  'INWARD', 'RECEIPT', 'PAYMENT', 'JOURNAL', 'CONTRA', 'DEBIT_NOTE', 'CREDIT_NOTE', 'PRODUCTION',
+  'QUOTATION', 'SALES_ORDER', 'DELIVERY_CHALLAN', 'SALE_RETURN', 'PURCHASE_RETURN', 'PURCHASE_ORDER',
+  'INWARD', 'RCM', 'RECEIPT', 'PAYMENT', 'JOURNAL', 'CONTRA', 'DEBIT_NOTE', 'CREDIT_NOTE', 'PRODUCTION',
 ];
 
 const GROUPS: Record<CompanyCode, string[]> = {
@@ -36,12 +36,37 @@ const GROUPS: Record<CompanyCode, string[]> = {
 /** Idempotent. Safe to run on every deploy. */
 export async function seedCompany(db: CompanyDb, code: CompanyCode, opts: { sampleData?: boolean } = {}): Promise<void> {
   const def = COMPANY_DEFAULTS[code];
+  const angalammanProfile = {
+    gstin: '33ANYPS2065A1ZW',
+    addressLines: [
+      'SF 301, Kumaragiripettai, Anbu Illam Back Side',
+      'Sanyasigundu, Salem - 636015',
+    ],
+    phones: ['9952430023', '9443226480', '9952430018', '8870344552', '9443062983'],
+    email: 'sssjayahari@gmail.com',
+    bankName: 'HDFC BANK',
+    bankBranch: 'CAR STREET, SALEM',
+    bankAccount: '15902020001914',
+    bankIfsc: 'HDFC0001590',
+    terms:
+      'Our Responsibility Ceases Once Goods Leave Ourfactory\nGoods Once Sold Cannot Be Taken Back Or Exchange\nBill Not Paid On The Date Will Be Subject To 24% Interest Per Annum\nAll Disputes Subject To Salem Jurisdiction',
+  };
   await db.companyProfile.upsert({
     where: { id: 1 },
-    update: {},
+    update: code === 'ANGALAMMAN' ? angalammanProfile : {},
     create: {
-      id: 1, code, name: def.name, chipColor: def.chipColor, stateCode: '33',
-      addressLines: ['Salem', 'Tamil Nadu'], phones: [], terms: 'Subject to Salem jurisdiction. This is a computer generated invoice.',
+      id: 1,
+      code,
+      name: def.name,
+      chipColor: def.chipColor,
+      stateCode: '33',
+      ...(code === 'ANGALAMMAN'
+        ? angalammanProfile
+        : {
+            addressLines: ['Salem', 'Tamil Nadu'],
+            phones: [],
+            terms: 'Subject to Salem jurisdiction. This is a computer generated invoice.',
+          }),
     },
   });
 
@@ -73,7 +98,11 @@ export async function seedCompany(db: CompanyDb, code: CompanyCode, opts: { samp
   }
   const years = await db.financialYear.findMany();
   for (const fy of years) {
-    for (const s of [...SERIES[code], ...OTHER_DOCS.map((docType) => ({ docType, prefix: '', format: '{number}/{fy}' }))]) {
+    for (const s of [
+      ...SERIES[code],
+      { docType: 'PURCHASE' as DocType, prefix: 'P-', format: '{prefix}{number}/{fy}' },
+      ...OTHER_DOCS.map((docType) => ({ docType, prefix: '', format: '{number}/{fy}' })),
+    ]) {
       await db.numberSeries.upsert({
         where: { docType_financialYearId: { docType: s.docType, financialYearId: fy.id } }, update: {},
         create: { docType: s.docType, financialYearId: fy.id, prefix: s.prefix, format: s.format },
@@ -102,14 +131,14 @@ async function seedSample(db: CompanyDb, code: CompanyCode): Promise<void> {
   for (const l of ledgers) {
     await saveLedger(db, {
       name: l.name, category: 'BUYER', addressLine1: '12 MAIN ROAD', city: l.city, stateCode: l.stateCode, country: 'India',
-      gstin: l.gstin || undefined, mobile: '9876543210', whatsappConsent: false, doNotRemind: false, preferredLanguage: 'EN',
+      gstin: l.gstin || undefined, mobile: '9876543210', whatsappConsent: false, doNotRemind: false,
       openingBalance: { amount: '0', type: 'DR' },
     }, {});
   }
   if (code === 'BHAGAVATHI') {
     await saveLedger(db, {
       name: 'DUBAI TRADING LLC', category: 'BUYER', addressLine1: 'DEIRA', city: 'DUBAI', country: 'United Arab Emirates',
-      mobile: '+97150000000', whatsappConsent: false, doNotRemind: false, preferredLanguage: 'EN', openingBalance: { amount: '0', type: 'DR' },
+      mobile: '+97150000000', whatsappConsent: false, doNotRemind: false, openingBalance: { amount: '0', type: 'DR' },
     }, {});
   }
 
@@ -118,11 +147,21 @@ async function seedSample(db: CompanyDb, code: CompanyCode): Promise<void> {
         ['BS-HERO-001', 'BUMPER SET HERO SPLENDOR', 'FINISHED', 'SET', 'HERO', '87141090', '18.00', '850.00'],
         ['LH-HONDA-001', 'LADY HANDLE HONDA ACTIVA', 'FINISHED', 'NOS', 'HONDA', '87141090', '18.00', '320.00'],
         ['EG-TVS-001', 'ENGINE GUARD TVS APACHE', 'FINISHED', 'NOS', 'TVS', '8714', '18.00', '1150.00'],
+        ['CG-HERO-002', 'CRASH GUARD HERO HF DELUXE', 'FINISHED', 'SET', 'HERO', '87141090', '18.00', '780.00'],
+        ['FG-HONDA-002', 'FRONT GUARD HONDA SHINE', 'FINISHED', 'SET', 'HONDA', '87141090', '18.00', '920.00'],
+        ['SR-TVS-002', 'SAREE GUARD TVS JUPITER', 'FINISHED', 'NOS', 'TVS', '87141090', '18.00', '410.00'],
+        ['FR-YAM-001', 'FOOT REST YAMAHA FZ', 'FINISHED', 'SET', 'YAMAHA', '87141090', '18.00', '540.00'],
+        ['BG-SUZ-001', 'BACK REST SUZUKI ACCESS', 'FINISHED', 'NOS', 'SUZUKI', '87141090', '18.00', '630.00'],
       ]
     : [
         ['NL-2', 'NAILS 2 INCH', 'TRADING', 'KG', 'NAILS', '7317', '18.00', '78.00'],
+        ['NL-3', 'NAILS 3 INCH', 'TRADING', 'KG', 'NAILS', '7317', '18.00', '80.00'],
         ['WR-6013', 'WELDING ROD 6013 3.15MM', 'FINISHED', 'KG', 'WELDING RODS', '8311', '5.00', '112.00'],
+        ['WR-7018', 'WELDING ROD 7018 4.00MM', 'FINISHED', 'KG', 'WELDING RODS', '8311', '5.00', '135.00'],
         ['CW-4', 'CUT-OFF WHEEL 4 INCH', 'TRADING', 'NOS', 'CUT-OFF WHEELS', '6805', '18.00', '24.50'],
+        ['CW-14', 'CUT-OFF WHEEL 14 INCH', 'TRADING', 'NOS', 'CUT-OFF WHEELS', '6805', '18.00', '145.00'],
+        ['BW-18G', 'BINDING WIRE 18 GAUGE', 'TRADING', 'KG', 'WIRE', '7217', '18.00', '84.00'],
+        ['PR-RO', 'RED OXIDE PRIMER 1 LTR', 'TRADING', 'LTR', 'PAINTS', '3208', '18.00', '210.00'],
       ];
   for (const [icode, name, type, unit, group, hsn, gst, rate] of items) {
     const u = await db.unit.findUniqueOrThrow({ where: { code: unit! } });

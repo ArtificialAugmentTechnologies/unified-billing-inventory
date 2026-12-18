@@ -1,0 +1,542 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  ALL_BILL_DOC_TYPES,
+  Decimal,
+  PURCHASE_DOC_TYPES,
+  SALES_DOC_TYPES,
+  billInputSchema,
+  cancelBillSchema,
+  idParamSchema,
+  paginationSchema,
+} from '@ubi/shared';
+import type { BillInput } from '@ubi/shared';
+import type { DocType, Prisma } from '../generated/company';
+import { mount, validatedQuery } from '../api';
+import { badRequest, notFound } from '../http';
+import { cancelBill, saveBill } from '../services/billService';
+import { getLedgerStatement, getPartyBalance } from '../services/ledgerBalance';
+
+const billListQuery = paginationSchema.extend({
+  docType: z.enum(ALL_BILL_DOC_TYPES).optional(),
+  partyId: z.string().uuid().optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  q: z.string().trim().optional(),
+  status: z.enum(['ACTIVE', 'CANCELLED', 'ALL']).default('ACTIVE'),
+  paymentStatus: z.enum(['OUTSTANDING', 'PAID', 'ALL']).default('ALL'),
+});
+
+type BillRowPayload = Prisma.BillGetPayload<{
+  include: { party: true; shipTo: true; lines: { include: { unit: true } }; taxSummary: true };
+}> & { allocations?: { amount: Prisma.Decimal }[] };
+
+function formatBillDto(b: BillRowPayload) {
+  const allocSum = (b.allocations ?? []).reduce((s, a) => s.plus(a.amount), new Decimal(0));
+  const rawPending = new Decimal(b.total).minus(b.received).minus(allocSum);
+  const pending = rawPending.gt(0) ? rawPending : new Decimal(0);
+  const paymentStatus: 'OUTSTANDING' | 'PAID' = pending.gt(0) ? 'OUTSTANDING' : 'PAID';
+  return {
+    id: b.id,
+    docType: b.docType,
+    billNumber: b.billNumber,
+    seriesNumber: b.seriesNumber,
+    date: b.date.toISOString().slice(0, 10),
+    financialYearId: b.financialYearId,
+    partyId: b.partyId,
+    partyName: b.party.name,
+    party: b.party,
+    shipToId: b.shipToId,
+    shipTo: b.shipTo,
+    region: b.region,
+    taxMode: b.taxMode,
+    counter: b.counter,
+    saleType: b.saleType,
+    creditCash: b.creditCash,
+    supplierBillNo: b.supplierBillNo,
+    supplierBillDate: b.supplierBillDate?.toISOString().slice(0, 10) ?? null,
+    freight: b.freight.toFixed(2),
+    otherCharges: b.otherCharges.toFixed(2),
+    taxable: b.taxable.toFixed(2),
+    cgst: b.cgst.toFixed(2),
+    sgst: b.sgst.toFixed(2),
+    igst: b.igst.toFixed(2),
+    roundOff: b.roundOff.toFixed(2),
+    total: b.total.toFixed(2),
+    received: b.received.toFixed(2),
+    pendingAmount: pending.toFixed(2),
+    paymentStatus,
+    oldBalance: b.oldBalance.toFixed(2),
+    status: b.status,
+    cancelReason: b.cancelReason,
+    transport: b.transport,
+    version: b.version,
+    lines: b.lines.map((l) => ({
+      id: l.id,
+      sno: l.sno,
+      itemId: l.itemId,
+      description: l.description,
+      hsn: l.hsn,
+      gstPercent: l.gstPercent.toFixed(2),
+      qty: l.qty.toFixed(3),
+      unitId: l.unitId,
+      unit: l.unit.code,
+      rate: l.rate.toFixed(2),
+      discountPct: l.discountPct.toFixed(2),
+      discountAmt: l.discountAmt.toFixed(2),
+      taxable: l.taxable.toFixed(2),
+      cgst: l.cgst.toFixed(2),
+      sgst: l.sgst.toFixed(2),
+      igst: l.igst.toFixed(2),
+      amount: l.amount.toFixed(2),
+    })),
+    taxSummary: b.taxSummary.map((s) => ({
+      hsn: s.hsn,
+      gstPercent: s.gstPercent.toFixed(2),
+      taxable: s.taxable.toFixed(2),
+      cgst: s.cgst.toFixed(2),
+      sgst: s.sgst.toFixed(2),
+      igst: s.igst.toFixed(2),
+      totalTax: s.totalTax.toFixed(2),
+    })),
+  };
+}
+
+export function billRoutes(): Router {
+  const r = Router();
+
+  // ---- Party Balance, Statement & Last Rates (FR-E1, FR-E3, FR-C5) ----
+  mount(r, '/ledgers', {
+    method: 'get', path: '/:id/balance', tag: 'Ledgers', summary: 'Current party balance', params: idParamSchema,
+    handler: async (req, res) => {
+      res.json(await getPartyBalance(req.db!, req.params.id as string));
+    },
+  });
+
+  const stmtQuery = z.object({
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  });
+  mount(r, '/ledgers', {
+    method: 'get', path: '/:id/statement', tag: 'Ledgers', summary: 'Ledger statement (date-wise Dr/Cr/Balance)',
+    params: idParamSchema, query: stmtQuery,
+    handler: async (req, res) => {
+      const q = validatedQuery<z.infer<typeof stmtQuery>>(req);
+      res.json(await getLedgerStatement(req.db!, req.params.id as string, q));
+    },
+  });
+
+  const lastRatesQuery = z.object({ itemIds: z.string().optional() });
+  mount(r, '/ledgers', {
+    method: 'get', path: '/:id/last-rates', tag: 'Sales', summary: 'Party last billed rate per item (FR-E3)',
+    params: idParamSchema, query: lastRatesQuery,
+    handler: async (req, res) => {
+      const partyId = req.params.id as string;
+      const q = validatedQuery<z.infer<typeof lastRatesQuery>>(req);
+      const ids = q.itemIds ? q.itemIds.split(',').filter(Boolean) : [];
+      const lines = await req.db!.billLine.findMany({
+        where: {
+          ...(ids.length ? { itemId: { in: ids } } : {}),
+          bill: { partyId, status: 'ACTIVE', docType: { in: ['SALE_GST', 'SALE_HARDWARE', 'SALE_EXPORT', 'ESTIMATE'] } },
+        },
+        orderBy: { bill: { date: 'desc' } },
+        take: 200,
+        select: { itemId: true, rate: true, bill: { select: { date: true, billNumber: true } } },
+      });
+      const rates: Record<string, { rate: string; date: string; billNumber: string }> = {};
+      for (const l of lines) {
+        if (!rates[l.itemId]) {
+          rates[l.itemId] = { rate: l.rate.toFixed(2), date: l.bill.date.toISOString().slice(0, 10), billNumber: l.bill.billNumber };
+        }
+      }
+      res.json({ rates });
+    },
+  });
+
+  mount(r, '/items', {
+    method: 'get', path: '/:id/recent-rates', tag: 'Sales', summary: 'Recent sales rates for an item (FR-E3)',
+    params: idParamSchema, query: z.object({ partyId: z.string().uuid().optional() }),
+    handler: async (req, res) => {
+      const q = validatedQuery<{ partyId?: string }>(req);
+      const lines = await req.db!.billLine.findMany({
+        where: {
+          itemId: req.params.id as string,
+          bill: {
+            status: 'ACTIVE',
+            docType: { in: ['SALE_GST', 'SALE_HARDWARE', 'SALE_EXPORT', 'ESTIMATE'] },
+            ...(q.partyId ? { partyId: q.partyId } : {}),
+          },
+        },
+        orderBy: { bill: { date: 'desc' } },
+        take: 10,
+        include: { bill: { include: { party: { select: { name: true } } } } },
+      });
+      res.json({
+        rates: lines.map((l) => ({
+          rate: l.rate.toFixed(2),
+          qty: l.qty.toFixed(3),
+          date: l.bill.date.toISOString().slice(0, 10),
+          billNumber: l.bill.billNumber,
+          partyName: l.bill.party.name,
+        })),
+      });
+    },
+  });
+
+  const salesRecentRatesQuery = z.object({
+    partyId: z.string().uuid().optional(),
+    itemId: z.string().uuid().optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+    allParties: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  });
+  mount(r, '/sales', {
+    method: 'get', path: '/recent-rates', tag: 'Sales',
+    summary: 'Recent sales of an item ordered strict DESC (date DESC, seriesNumber DESC)',
+    query: salesRecentRatesQuery,
+    handler: async (req, res) => {
+      const q = validatedQuery<z.infer<typeof salesRecentRatesQuery>>(req);
+      if (!q.itemId) {
+        res.json({ items: [], lastPurchaseCost: null });
+        return;
+      }
+
+      const db = req.db!;
+      const [item, lastPurchaseLine] = await Promise.all([
+        db.item.findUnique({ where: { id: q.itemId }, select: { purchaseRate: true } }),
+        db.billLine.findFirst({
+          where: {
+            itemId: q.itemId,
+            bill: { status: 'ACTIVE', docType: { in: ['PURCHASE', 'INWARD'] } },
+          },
+          orderBy: [{ bill: { date: 'desc' } }, { bill: { seriesNumber: 'desc' } }],
+          select: { rate: true },
+        }),
+      ]);
+      const lastPurchaseCost = lastPurchaseLine?.rate.toFixed(2) ?? (item ? item.purchaseRate.toFixed(2) : null);
+
+      if (!q.allParties && !q.partyId) {
+        res.json({ items: [], lastPurchaseCost });
+        return;
+      }
+
+      const lines = await db.billLine.findMany({
+        where: {
+          itemId: q.itemId,
+          bill: {
+            status: 'ACTIVE',
+            docType: { in: ['SALE_GST', 'SALE_HARDWARE', 'SALE_EXPORT', 'ESTIMATE', 'DELIVERY_CHALLAN'] },
+            ...(!q.allParties && q.partyId ? { partyId: q.partyId } : {}),
+          },
+        },
+        orderBy: [{ bill: { date: 'desc' } }, { bill: { seriesNumber: 'desc' } }, { sno: 'asc' }],
+        take: q.limit,
+        include: {
+          bill: {
+            select: {
+              id: true,
+              billNumber: true,
+              seriesNumber: true,
+              date: true,
+              docType: true,
+              partyId: true,
+              party: { select: { name: true } },
+            },
+          },
+        },
+      });
+
+      res.json({
+        items: lines.map((l) => {
+          const rate = new Decimal(l.rate);
+          const qty = new Decimal(l.qty);
+          const gstMultiplier = new Decimal(1).plus(new Decimal(l.gstPercent).div(100));
+          const taxRate = rate.times(gstMultiplier).toDecimalPlaces(2);
+          return {
+            billId: l.bill.id,
+            billNumber: l.bill.billNumber,
+            seriesNumber: l.bill.seriesNumber,
+            date: l.bill.date.toISOString().slice(0, 10),
+            docType: l.bill.docType,
+            partyId: l.bill.partyId,
+            partyName: l.bill.party.name,
+            qty: l.qty.toFixed(3),
+            rate: rate.toFixed(2),
+            totalCost: rate.times(qty).toDecimalPlaces(2).toFixed(2),
+            taxRate: taxRate.toFixed(2),
+            gstPercent: l.gstPercent.toFixed(2),
+            discountPct: l.discountPct.toFixed(2),
+            discountAmt: l.discountAmt.toFixed(2),
+          };
+        }),
+        lastPurchaseCost,
+      });
+    },
+  });
+
+  mount(r, '/purchases', {
+    method: 'get', path: '/recent-rates', tag: 'Purchases',
+    summary: 'Recent purchases of an item ordered strict DESC (date DESC, seriesNumber DESC)',
+    query: salesRecentRatesQuery,
+    handler: async (req, res) => {
+      const q = validatedQuery<z.infer<typeof salesRecentRatesQuery>>(req);
+      if (!q.itemId) {
+        res.json({ items: [] });
+        return;
+      }
+      const db = req.db!;
+      const lines = await db.billLine.findMany({
+        where: {
+          itemId: q.itemId,
+          bill: {
+            status: 'ACTIVE',
+            docType: { in: ['PURCHASE', 'INWARD', 'RCM'] },
+            ...(!q.allParties && q.partyId ? { partyId: q.partyId } : {}),
+          },
+        },
+        orderBy: [{ bill: { date: 'desc' } }, { bill: { seriesNumber: 'desc' } }, { sno: 'asc' }],
+        take: q.limit,
+        include: {
+          bill: {
+            select: {
+              id: true,
+              billNumber: true,
+              seriesNumber: true,
+              date: true,
+              docType: true,
+              partyId: true,
+              party: { select: { name: true } },
+            },
+          },
+        },
+      });
+      res.json({
+        items: lines.map((l) => {
+          const rate = new Decimal(l.rate);
+          const qty = new Decimal(l.qty);
+          const gstMultiplier = new Decimal(1).plus(new Decimal(l.gstPercent).div(100));
+          const taxRate = rate.times(gstMultiplier).toDecimalPlaces(2);
+          return {
+            billId: l.bill.id,
+            billNumber: l.bill.billNumber,
+            seriesNumber: l.bill.seriesNumber,
+            date: l.bill.date.toISOString().slice(0, 10),
+            docType: l.bill.docType,
+            partyId: l.bill.partyId,
+            partyName: l.bill.party.name,
+            qty: l.qty.toFixed(3),
+            rate: rate.toFixed(2),
+            totalCost: rate.times(qty).toDecimalPlaces(2).toFixed(2),
+            taxRate: taxRate.toFixed(2),
+            taxTotal: taxRate.times(qty).toDecimalPlaces(2).toFixed(2),
+            gstPercent: l.gstPercent.toFixed(2),
+          };
+        }),
+      });
+    },
+  });
+
+  // ---- Shared mount helper for /sales and /purchases ----
+  for (const [prefix, tag, defaultTypes] of [
+    ['/sales', 'Sales', SALES_DOC_TYPES as readonly DocType[]],
+    ['/purchases', 'Purchases', PURCHASE_DOC_TYPES as readonly DocType[]],
+  ] as const) {
+    mount(r, prefix, {
+      method: 'get', path: '/', tag, summary: `List ${tag.toLowerCase()} documents`, query: billListQuery,
+      handler: async (req, res) => {
+        const q = validatedQuery<z.infer<typeof billListQuery>>(req);
+        const where: Prisma.BillWhereInput = {
+          docType: q.docType ? (q.docType as DocType) : { in: [...defaultTypes] },
+          ...(q.partyId ? { partyId: q.partyId } : {}),
+          ...(q.status !== 'ALL' ? { status: q.status } : {}),
+          ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(`${q.from}T00:00:00Z`) } : {}), ...(q.to ? { lte: new Date(`${q.to}T00:00:00Z`) } : {}) } } : {}),
+          ...(q.q ? { OR: [{ billNumber: { contains: q.q } }, { party: { name: { contains: q.q } } }] } : {}),
+        };
+        if (q.paymentStatus === 'ALL') {
+          const [total, rows] = await Promise.all([
+            req.db!.bill.count({ where }),
+            req.db!.bill.findMany({
+              where,
+              orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+              skip: (q.page - 1) * q.pageSize,
+              take: q.pageSize,
+              include: {
+                party: true,
+                shipTo: true,
+                lines: { include: { unit: true }, orderBy: { sno: 'asc' } },
+                taxSummary: true,
+                allocations: { where: { voucher: { status: 'ACTIVE' } } },
+              },
+            }),
+          ]);
+          res.json({ items: rows.map(formatBillDto), total, page: q.page, pageSize: q.pageSize });
+        } else {
+          const rows = await req.db!.bill.findMany({
+            where,
+            orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+            include: {
+              party: true,
+              shipTo: true,
+              lines: { include: { unit: true }, orderBy: { sno: 'asc' } },
+              taxSummary: true,
+              allocations: { where: { voucher: { status: 'ACTIVE' } } },
+            },
+          });
+          const filtered = rows.map(formatBillDto).filter((x) => x.paymentStatus === q.paymentStatus);
+          const start = (q.page - 1) * q.pageSize;
+          res.json({ items: filtered.slice(start, start + q.pageSize), total: filtered.length, page: q.page, pageSize: q.pageSize });
+        }
+      },
+    });
+
+    mount(r, prefix, {
+      method: 'post', path: '/', tag, summary: `Create ${tag.toLowerCase()} bill`, body: billInputSchema,
+      handler: async (req, res) => {
+        const b = req.body as BillInput;
+        if (!(defaultTypes as readonly string[]).includes(b.docType)) {
+          throw badRequest(`Use the matching module for ${b.docType}`);
+        }
+        const saved = await saveBill(req.db!, b, { staffName: req.staffName });
+        res.status(201).json(formatBillDto(saved));
+      },
+    });
+
+    mount(r, prefix, {
+      method: 'get', path: '/:id', tag, summary: `Get ${tag.toLowerCase()} bill`, params: idParamSchema,
+      handler: async (req, res) => {
+        const row = await req.db!.bill.findUnique({
+          where: { id: req.params.id as string },
+          include: { party: true, shipTo: true, lines: { include: { unit: true }, orderBy: { sno: 'asc' } }, taxSummary: true },
+        });
+        if (!row) throw notFound('Bill not found');
+        res.json(formatBillDto(row));
+      },
+    });
+
+    mount(r, prefix, {
+      method: 'put', path: '/:id', tag, summary: `Update ${tag.toLowerCase()} bill`, params: idParamSchema, body: billInputSchema,
+      handler: async (req, res) => {
+        const saved = await saveBill(req.db!, req.body as BillInput, { id: req.params.id as string, staffName: req.staffName });
+        res.json(formatBillDto(saved));
+      },
+    });
+
+    mount(r, prefix, {
+      method: 'post', path: '/:id/cancel', tag, summary: `Cancel ${tag.toLowerCase()} bill (audit logged)`,
+      params: idParamSchema, body: cancelBillSchema,
+      handler: async (req, res) => {
+        const { reason } = req.body as z.infer<typeof cancelBillSchema>;
+        const updated = await cancelBill(req.db!, req.params.id as string, reason, req.staffName);
+        res.json({ id: updated.id, status: updated.status, cancelReason: updated.cancelReason });
+      },
+    });
+  }
+
+  // ---- Sales-specific helpers: Convert, Copy Previous, Audit, E-Way Export ----
+  const convertBody = z.object({ targetDocType: z.enum(['SALE_GST', 'SALE_HARDWARE', 'SALE_EXPORT', 'DELIVERY_CHALLAN']) });
+  mount(r, '/sales', {
+    method: 'post', path: '/:id/convert', tag: 'Sales', summary: 'Convert Quotation/Order/DC to Invoice (FR-E8)',
+    params: idParamSchema, body: convertBody,
+    handler: async (req, res) => {
+      const src = await req.db!.bill.findUnique({ where: { id: req.params.id as string }, include: { lines: true } });
+      if (!src) throw notFound('Source document not found');
+      const { targetDocType } = req.body as z.infer<typeof convertBody>;
+      const saved = await saveBill(
+        req.db!,
+        {
+          docType: targetDocType,
+          date: new Date().toISOString().slice(0, 10),
+          partyId: src.partyId,
+          shipToId: src.shipToId,
+          counter: src.counter,
+          saleType: src.saleType,
+          creditCash: src.creditCash,
+          freight: src.freight.toFixed(2),
+          otherCharges: src.otherCharges.toFixed(2),
+          received: '0',
+          transport: (src.transport ?? undefined) as BillInput['transport'],
+          lines: src.lines.map((l) => ({
+            itemId: l.itemId,
+            description: l.description,
+            hsn: l.hsn,
+            gstPercent: l.gstPercent.toFixed(2),
+            qty: l.qty.toFixed(3),
+            unitId: l.unitId,
+            rate: l.rate.toFixed(2),
+            discountPct: l.discountPct.toFixed(2),
+          })),
+        },
+        { staffName: req.staffName, convertedFromId: src.id },
+      );
+      res.status(201).json(formatBillDto(saved));
+    },
+  });
+
+  mount(r, '/sales', {
+    method: 'get', path: '/party/:id/previous', tag: 'Sales', summary: 'Copy previous bill for repeat customer (FR-E3)',
+    params: idParamSchema,
+    handler: async (req, res) => {
+      const prev = await req.db!.bill.findFirst({
+        where: { partyId: req.params.id as string, status: 'ACTIVE', docType: { in: ['SALE_GST', 'SALE_HARDWARE', 'SALE_EXPORT', 'ESTIMATE'] } },
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+        include: { party: true, shipTo: true, lines: { include: { unit: true }, orderBy: { sno: 'asc' } }, taxSummary: true },
+      });
+      if (!prev) throw notFound('No previous bill for this party');
+      res.json(formatBillDto(prev));
+    },
+  });
+
+  mount(r, '/sales', {
+    method: 'get', path: '/:id/eway-export', tag: 'Sales', summary: 'E-way bill JSON export for GST portal (FR-E7)',
+    params: idParamSchema,
+    handler: async (req, res) => {
+      const b = await req.db!.bill.findUnique({
+        where: { id: req.params.id as string },
+        include: { party: true, lines: { include: { unit: true } } },
+      });
+      if (!b) throw notFound('Bill not found');
+      const co = await req.db!.companyProfile.findFirst();
+      const t = (b.transport ?? {}) as Record<string, string>;
+      res.json({
+        version: '1.0.0423',
+        billLists: [
+          {
+            supplyType: 'O',
+            subSupplyType: 1,
+            docType: 'INV',
+            docNo: b.billNumber,
+            docDate: b.date.toISOString().slice(0, 10).split('-').reverse().join('/'),
+            fromGstin: co?.gstin ?? '',
+            fromTrdName: co?.name ?? '',
+            fromStateCode: Number(co?.stateCode ?? 33),
+            toGstin: b.party.gstin ?? 'URP',
+            toTrdName: b.party.name,
+            toAddr1: b.party.addressLine1,
+            toPlace: b.party.city ?? '',
+            toPincode: Number(b.party.pin ?? 636001),
+            toStateCode: Number(b.party.stateCode ?? 33),
+            totalValue: Number(b.taxable),
+            cgstValue: Number(b.cgst),
+            sgstValue: Number(b.sgst),
+            igstValue: Number(b.igst),
+            totInvValue: Number(b.total),
+            transporterName: t.dispatchedThrough ?? '',
+            transDocNo: t.lrNo ?? '',
+            vehicleNo: t.vehicleNo ?? '',
+            itemList: b.lines.map((l) => ({
+              productName: l.description,
+              hsnCode: Number(l.hsn),
+              quantity: Number(l.qty),
+              qtyUnit: l.unit.code,
+              taxableAmount: Number(l.taxable),
+              cgstRate: b.taxMode === 'CGST_SGST' ? Number(l.gstPercent) / 2 : 0,
+              sgstRate: b.taxMode === 'CGST_SGST' ? Number(l.gstPercent) / 2 : 0,
+              igstRate: b.taxMode === 'IGST' ? Number(l.gstPercent) : 0,
+            })),
+          },
+        ],
+      });
+    },
+  });
+
+  return r;
+}

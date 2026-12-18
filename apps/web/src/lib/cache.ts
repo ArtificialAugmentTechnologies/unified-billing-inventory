@@ -8,15 +8,15 @@ interface CacheEnvelope<T> {
   items: T[];
 }
 
-const itemKey = (co: CompanyCode) => `ubi_items_cache_${co}`;
-const ledgerKey = (co: CompanyCode) => `ubi_ledgers_cache_${co}`;
+const itemKey = (co: CompanyCode) => `ubi_items_cache_v2_${co}`;
+const ledgerKey = (co: CompanyCode) => `ubi_ledgers_cache_v2_${co}`;
 
 async function syncSnapshot<T extends { id: string }>(
   key: string,
   endpoint: string,
 ): Promise<T[]> {
   const existing = await get<CacheEnvelope<T>>(key);
-  const since = existing?.serverTime;
+  const since = existing?.items?.length ? existing.serverTime : undefined;
   const qs = since ? `?since=${encodeURIComponent(since)}` : '';
   const res = await apiFetch<{ items: T[]; serverTime: string; full: boolean }>(`${endpoint}${qs}`);
 

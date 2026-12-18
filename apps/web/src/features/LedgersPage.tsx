@@ -1,6 +1,7 @@
 import React from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -9,26 +10,36 @@ import {
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import { deriveRegion, formatINR, ledgerInputSchema } from '@ubi/shared';
+import { deriveRegion, formatDate, formatINR, ledgerInputSchema } from '@ubi/shared';
 import type { LedgerInput } from '@ubi/shared';
-import { Download, Plus, Upload } from 'lucide-react';
+import { ArrowLeft, Download, Pencil, Plus, Upload } from 'lucide-react';
 import { apiDownload, apiFetch } from '../lib/api';
 import { syncLedgersCache } from '../lib/cache';
+import { COUNTRIES } from '../lib/countries';
 import type { LedgerDto, MeDto } from '../lib/types';
 import { Badge, Button, Card, Input, Modal, Select } from '../components/ui';
 
 const col = createColumnHelper<LedgerDto>();
 
-export function LedgersPage() {
+export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
   const qc = useQueryClient();
+  const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
   const [q, setQ] = React.useState('');
+  const [partyFilter, setPartyFilter] = React.useState('');
   const [category, setCategory] = React.useState('');
   const [active, setActive] = React.useState('true');
   const [editing, setEditing] = React.useState<LedgerDto | null>(null);
-  const [modalOpen, setModalOpen] = React.useState(() => sp.get('new') === '1');
+  const [modalOpen, setModalOpen] = React.useState(() => initialNew || sp.get('new') === '1');
   const [importMsg, setImportMsg] = React.useState<string | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    if (initialNew) {
+      setEditing(null);
+      setModalOpen(true);
+    }
+  }, [initialNew]);
 
   const me = qc.getQueryData<MeDto>(['me']);
 
@@ -93,14 +104,18 @@ export function LedgersPage() {
         header: 'Ledger Name',
         cell: (info) => (
           <div>
-            <div className="font-semibold text-ink">{info.getValue()}</div>
+            <div className="font-semibold text-accent-text hover:underline">{info.getValue()}</div>
             <div className="text-xs text-muted">{info.row.original.city ?? info.row.original.addressLine1}</div>
           </div>
         ),
       }),
       col.accessor('category', {
-        header: 'Type',
-        cell: (i) => <Badge tone={i.getValue() === 'BUYER' ? 'info' : 'neutral'}>{i.getValue()}</Badge>,
+        header: 'Category',
+        cell: (i) => (
+          <Badge tone={i.getValue() === 'BUYER' ? 'info' : 'neutral'}>
+            {i.getValue() === 'BUYER' ? 'Customer' : 'Seller'}
+          </Badge>
+        ),
       }),
       col.accessor('region', {
         header: 'Region',
@@ -128,7 +143,12 @@ export function LedgersPage() {
         cell: ({ row }) => {
           const l = row.original;
           return (
-            <div className="flex justify-end gap-1.5">
+            <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+              {l.category === 'SELLER' && (
+                <Link to={`/purchases?new=1&partyId=${l.id}`}>
+                  <Button size="sm" variant="primary">Purchase / Add Items</Button>
+                </Link>
+              )}
               <Button
                 size="sm"
                 variant="secondary"
@@ -198,10 +218,16 @@ export function LedgersPage() {
               onChange={(e) => setQ(e.target.value)}
             />
           </div>
+          <Select label="Party" value={partyFilter} onChange={(e) => { setPartyFilter(e.target.value); setQ(e.target.value); }}>
+            <option value="">All Parties</option>
+            {(listQuery.data?.items ?? []).map((l) => (
+              <option key={l.id} value={l.name}>{l.name}</option>
+            ))}
+          </Select>
           <Select label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">All</option>
-            <option value="BUYER">Buyer</option>
-            <option value="SELLER">Seller</option>
+            <option value="BUYER">Customer (Buyer)</option>
+            <option value="SELLER">Seller (Supplier)</option>
           </Select>
           <Select label="Status" value={active} onChange={(e) => setActive(e.target.value)}>
             <option value="true">Active</option>
@@ -225,7 +251,11 @@ export function LedgersPage() {
             </thead>
             <tbody>
               {table.getRowModel().rows.map((row) => (
-                <tr key={row.id} className="border-b border-border even:bg-zebra/40 hover:bg-zebra">
+                <tr
+                  key={row.id}
+                  onClick={() => nav(`/ledgers/${row.original.id}`)}
+                  className="cursor-pointer border-b border-border even:bg-zebra/40 hover:bg-zebra"
+                >
                   {row.getVisibleCells().map((cell) => (
                     <td key={cell.id} className="px-3 py-2">
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -249,10 +279,14 @@ export function LedgersPage() {
         open={modalOpen}
         editing={editing}
         states={statesQuery.data?.items ?? []}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          if (initialNew) nav('/ledgers', { replace: true });
+        }}
         onSaved={async () => {
           setModalOpen(false);
           await refresh();
+          if (initialNew) nav('/ledgers', { replace: true });
         }}
       />
     </div>
@@ -272,6 +306,7 @@ function LedgerModal({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [err, setErr] = React.useState<string | null>(null);
   const [warnings, setWarnings] = React.useState<string[]>([]);
   const {
@@ -294,22 +329,16 @@ function LedgerModal({
             name: editing.name,
             category: editing.category,
             addressLine1: editing.addressLine1,
-            addressLine2: editing.addressLine2 ?? '',
-            addressLine3: editing.addressLine3 ?? '',
-            addressLine4: editing.addressLine4 ?? '',
             city: editing.city ?? '',
             pin: editing.pin ?? '',
-            stateCode: editing.stateCode ?? '33',
+            stateCode: editing.stateCode ?? (editing.country.trim().toUpperCase() === 'INDIA' ? '33' : ''),
             country: editing.country,
             gstin: editing.gstin ?? '',
             mobile: editing.mobile,
             whatsappNumber: editing.whatsappNumber ?? '',
             whatsappConsent: editing.whatsappConsent,
             doNotRemind: editing.doNotRemind,
-            preferredLanguage: editing.preferredLanguage,
             email: editing.email ?? '',
-            creditDays: editing.creditDays,
-            creditLimit: editing.creditLimit ?? '',
             openingBalance: editing.openingBalance,
           }
         : {
@@ -321,7 +350,6 @@ function LedgerModal({
             mobile: '',
             whatsappConsent: false,
             doNotRemind: false,
-            preferredLanguage: 'EN',
             openingBalance: { amount: '0', type: 'DR' },
           },
     );
@@ -370,27 +398,41 @@ function LedgerModal({
             />
           </div>
           <Select label="Category" error={errors.category?.message} {...register('category')}>
-            <option value="BUYER">Buyer</option>
-            <option value="SELLER">Seller</option>
+            <option value="BUYER">Customer (Buyer)</option>
+            <option value="SELLER">Seller (Supplier)</option>
           </Select>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Input label="Address Line 1" error={errors.addressLine1?.message} {...register('addressLine1')} />
-          <Input label="Address Line 2" {...register('addressLine2')} />
-          <Input label="Address Line 3" {...register('addressLine3')} />
-          <Input label="Address Line 4" {...register('addressLine4')} />
+        <div>
+          <Input label={t('ledger.address')} error={errors.addressLine1?.message} {...register('addressLine1')} />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-4">
-          <Input label="City / District" {...register('city')} />
-          <Input label="PIN (6 digits)" error={errors.pin?.message} {...register('pin')} />
-          <Input label="Country" error={errors.country?.message} {...register('country')} />
-          <Select label="State (India)" disabled={country.trim().toUpperCase() !== 'INDIA'} {...register('stateCode')}>
-            <option value="">— Select —</option>
-            {states.map((s) => (
-              <option key={s.code} value={s.code}>
-                {s.name} ({s.code})
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input label={t('ledger.city')} {...register('city')} />
+          <Input
+            label={country.trim().toUpperCase() === 'INDIA' ? `${t('ledger.pincode')} (6 digits)` : t('ledger.pincode')}
+            error={errors.pin?.message}
+            {...register('pin')}
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {country.trim().toUpperCase() === 'INDIA' ? (
+            <Select label={t('ledger.state')} error={errors.stateCode?.message} {...register('stateCode')}>
+              <option value="">— Select —</option>
+              {states.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.name} ({s.code})
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <Input label={t('ledger.state')} error={errors.stateCode?.message} {...register('stateCode')} />
+          )}
+          <Select label={t('ledger.country')} error={errors.country?.message} {...register('country')}>
+            {COUNTRIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
               </option>
             ))}
           </Select>
@@ -414,17 +456,13 @@ function LedgerModal({
           <Input label="Email" type="email" error={errors.email?.message} {...register('email')} />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Input
             label="WhatsApp (+91…)"
             error={errors.whatsappNumber?.message}
             placeholder="+919876543210"
             {...register('whatsappNumber')}
           />
-          <Select label="Preferred Language" {...register('preferredLanguage')}>
-            <option value="EN">English</option>
-            <option value="TA">Tamil</option>
-          </Select>
           <div className="flex flex-col justify-end gap-1.5 text-xs">
             <label className="flex items-center gap-2">
               <input type="checkbox" {...register('whatsappConsent')} /> WhatsApp consent
@@ -435,9 +473,7 @@ function LedgerModal({
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-4">
-          <Input label="Credit Days" type="number" {...register('creditDays', { setValueAs: (v) => (v === '' ? undefined : Number(v)) })} />
-          <Input label="Credit Limit" {...register('creditLimit')} />
+        <div className="grid gap-3 sm:grid-cols-2">
           <Input label="Opening Balance" error={errors.openingBalance?.amount?.message} {...register('openingBalance.amount')} />
           <Select label="Dr / Cr" {...register('openingBalance.type')}>
             <option value="DR">DR</option>
@@ -455,5 +491,312 @@ function LedgerModal({
         </div>
       </form>
     </Modal>
+  );
+}
+
+interface LedgerActivityDto {
+  ledger: LedgerDto;
+  bills: {
+    id: string;
+    docType: string;
+    billNumber: string;
+    date: string;
+    total: string;
+    pendingAmount: string;
+    paymentStatus: 'OUTSTANDING' | 'PAID';
+    itemSummary: string;
+  }[];
+  itemsSummary: {
+    itemId: string;
+    code: string;
+    name: string;
+    unit: string;
+    direction: 'SALE' | 'PURCHASE';
+    totalQty: string;
+    lastRate: string;
+    totalAmount: string;
+    billCount: number;
+    latestBillId?: string;
+    latestDocType?: string;
+  }[];
+}
+
+const PURCHASE_TYPES = new Set(['PURCHASE', 'PURCHASE_RETURN', 'PURCHASE_ORDER', 'INWARD']);
+
+export function LedgerActivityPage() {
+  const { id } = useParams<{ id: string }>();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const [editOpen, setEditOpen] = React.useState(false);
+  const [fromDate, setFromDate] = React.useState('');
+  const [toDate, setToDate] = React.useState('');
+  const [activeTab, setActiveTab] = React.useState<'all' | 'items' | 'bills'>('all');
+
+  const activityQuery = useQuery({
+    queryKey: ['ledger-activity', id, fromDate, toDate],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
+      const qs = params.toString();
+      return apiFetch<LedgerActivityDto>(`/ledgers/${id}/activity${qs ? `?${qs}` : ''}`);
+    },
+    enabled: Boolean(id),
+  });
+
+  const statesQuery = useQuery({
+    queryKey: ['states'],
+    queryFn: () => apiFetch<{ items: { code: string; name: string }[] }>('/masters/states'),
+  });
+
+  const ledger = activityQuery.data?.ledger;
+  const bills = activityQuery.data?.bills ?? [];
+  const itemsSummary = activityQuery.data?.itemsSummary ?? [];
+
+  if (activityQuery.isLoading) {
+    return (
+      <Card>
+        <div className="p-6 text-sm text-muted">Loading party activity…</div>
+      </Card>
+    );
+  }
+
+  if (!ledger) {
+    return (
+      <Card>
+        <div className="flex flex-col items-start gap-3 p-6">
+          <div className="text-sm font-semibold text-danger">Ledger not found.</div>
+          <Button variant="secondary" size="sm" onClick={() => nav('/ledgers')}>
+            <ArrowLeft className="h-4 w-4" /> Back to Ledgers
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  const paidCount = bills.filter((b) => b.paymentStatus === 'PAID').length;
+  const pendingCount = bills.length - paidCount;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <Button variant="secondary" size="sm" onClick={() => nav('/ledgers')}>
+            <ArrowLeft className="h-4 w-4" /> Ledgers
+          </Button>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-bold text-ink">{ledger.name}</h1>
+              <Badge tone={ledger.category === 'BUYER' ? 'info' : 'neutral'}>
+                {ledger.category === 'BUYER' ? 'Customer' : 'Seller'}
+              </Badge>
+              <Badge tone={ledger.region === 'PRIMARY' ? 'success' : ledger.region === 'SECONDARY' ? 'warning' : 'info'}>
+                {ledger.region}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted">
+              {ledger.addressLine1}
+              {ledger.city ? `, ${ledger.city}` : ''}
+              {ledger.pin ? ` - ${ledger.pin}` : ''} · {ledger.country}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to={ledger.category === 'SELLER' ? `/purchases?new=1&partyId=${ledger.id}` : `/sales?partyId=${ledger.id}`}>
+            <Button size="sm" variant="primary">
+              {ledger.category === 'SELLER' ? 'New Purchase' : 'New Sale'}
+            </Button>
+          </Link>
+          <Button size="sm" variant="secondary" onClick={() => setEditOpen(true)}>
+            <Pencil className="h-4 w-4" /> Edit Party
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Card className="p-3">
+          <div className="text-xs text-muted">GSTIN & Contact</div>
+          <div className="mt-1 font-mono text-xs font-semibold text-ink">{ledger.gstin || 'Unregistered'}</div>
+          <div className="mt-0.5 text-xs text-ink tabular-nums">Mob: {ledger.mobile}</div>
+          {ledger.email && <div className="text-xs text-muted truncate">{ledger.email}</div>}
+        </Card>
+        <Card className="p-3">
+          <div className="text-xs text-muted">Opening Balance</div>
+          <div className="mt-1 text-lg font-bold tabular-nums text-ink">
+            ₹ {formatINR(ledger.openingBalance.amount)} {ledger.openingBalance.type}
+          </div>
+        </Card>
+        <Card className="p-3">
+          <div className="text-xs text-muted">Total Bills</div>
+          <div className="mt-1 text-lg font-bold tabular-nums text-ink">{bills.length}</div>
+          <div className="text-xs text-muted">{paidCount} Paid · {pendingCount} Pending</div>
+        </Card>
+        <Card className="p-3">
+          <div className="text-xs text-muted">Items Traded</div>
+          <div className="mt-1 text-lg font-bold tabular-nums text-ink">{itemsSummary.length}</div>
+          <div className="text-xs text-muted">Distinct products</div>
+        </Card>
+      </div>
+
+      <Card>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant={activeTab === 'all' ? 'primary' : 'secondary'}
+              onClick={() => setActiveTab('all')}
+            >
+              All ({itemsSummary.length + bills.length})
+            </Button>
+            <Button
+              size="sm"
+              variant={activeTab === 'items' ? 'primary' : 'secondary'}
+              onClick={() => setActiveTab('items')}
+            >
+              Purchased / Sold ({itemsSummary.length})
+            </Button>
+            <Button
+              size="sm"
+              variant={activeTab === 'bills' ? 'primary' : 'secondary'}
+              onClick={() => setActiveTab('bills')}
+            >
+              Bill Transactions ({bills.length})
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Input label="From Date" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+            <Input label="To Date" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+            {(fromDate || toDate) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setFromDate('');
+                  setToDate('');
+                }}
+              >
+                Clear
+              </Button>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      {(activeTab === 'all' || activeTab === 'items') && (
+      <Card title="Items Purchased / Sold in Our Shop (Click any row to open latest bill)">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
+                <th className="px-3 py-2">Code</th>
+                <th className="px-3 py-2">Item Name</th>
+                <th className="px-3 py-2">Activity</th>
+                <th className="px-3 py-2 text-right">Total Qty</th>
+                <th className="px-3 py-2 text-right">Last Rate</th>
+                <th className="px-3 py-2 text-right">Total Amount</th>
+                <th className="px-3 py-2 text-right">Bills</th>
+              </tr>
+            </thead>
+            <tbody>
+              {itemsSummary.map((it) => (
+                <tr
+                  key={`${it.itemId}-${it.direction}`}
+                  onClick={() => {
+                    if (it.latestBillId) {
+                      nav(
+                        PURCHASE_TYPES.has(it.latestDocType ?? '')
+                          ? `/purchases?edit=${it.latestBillId}`
+                          : `/sales?edit=${it.latestBillId}`,
+                      );
+                    }
+                  }}
+                  className={`border-b border-border even:bg-zebra/40 ${it.latestBillId ? 'cursor-pointer hover:bg-zebra' : ''}`}
+                >
+                  <td className="px-3 py-2 font-mono text-xs">{it.code}</td>
+                  <td className="px-3 py-2 font-medium text-ink">{it.name}</td>
+                  <td className="px-3 py-2">
+                    <Badge tone={it.direction === 'SALE' ? 'info' : 'warning'}>
+                      {it.direction === 'SALE' ? 'Bought from Us (Sale)' : 'Sold to Us (Purchase)'}
+                    </Badge>
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{it.totalQty} {it.unit}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(it.lastRate)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(it.totalAmount)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{it.billCount}</td>
+                </tr>
+              ))}
+              {itemsSummary.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-3 py-6 text-center text-sm text-muted">
+                    No item transactions found for this party yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      )}
+
+      {(activeTab === 'all' || activeTab === 'bills') && (
+      <Card title="Bills & Transactions (Click any row to open)">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
+                <th className="px-3 py-2">Bill No</th>
+                <th className="px-3 py-2">Date</th>
+                <th className="px-3 py-2">Type</th>
+                <th className="px-3 py-2">Items</th>
+                <th className="px-3 py-2 text-right">Total</th>
+                <th className="px-3 py-2 text-right">Pending</th>
+                <th className="px-3 py-2">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bills.map((b) => (
+                <tr
+                  key={b.id}
+                  onClick={() => nav(PURCHASE_TYPES.has(b.docType) ? `/purchases?edit=${b.id}` : `/sales?edit=${b.id}`)}
+                  className="cursor-pointer border-b border-border even:bg-zebra/40 hover:bg-zebra"
+                >
+                  <td className="px-3 py-2 font-mono text-xs font-semibold text-accent-text">{b.billNumber}</td>
+                  <td className="px-3 py-2 tabular-nums">{formatDate(b.date)}</td>
+                  <td className="px-3 py-2 text-xs">{b.docType}</td>
+                  <td className="px-3 py-2 text-xs text-muted truncate max-w-[260px]">{b.itemSummary || '—'}</td>
+                  <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(b.total)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(b.pendingAmount)}</td>
+                  <td className="px-3 py-2">
+                    <Badge tone={b.paymentStatus === 'PAID' ? 'success' : 'warning'}>
+                      {b.paymentStatus === 'PAID' ? 'Paid' : 'Pending'}
+                    </Badge>
+                  </td>
+                </tr>
+              ))}
+              {bills.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-3 py-6 text-center text-sm text-muted">
+                    No bills found for this party yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      )}
+
+      <LedgerModal
+        open={editOpen}
+        editing={ledger}
+        states={statesQuery.data?.items ?? []}
+        onClose={() => setEditOpen(false)}
+        onSaved={async () => {
+          setEditOpen(false);
+          await qc.invalidateQueries({ queryKey: ['ledger-activity', id] });
+          await qc.invalidateQueries({ queryKey: ['ledgers'] });
+        }}
+      />
+    </div>
   );
 }

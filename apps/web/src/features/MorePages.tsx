@@ -1,8 +1,10 @@
 import React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { formatDate } from '@ubi/shared';
 import type { Region, TaxMode } from '@ubi/shared';
 import { apiFetch } from '../lib/api';
+import { setUiLanguage } from '../i18n';
 import type {
   AuditLogDto,
   CompanyProfileDto,
@@ -254,11 +256,12 @@ export function SeriesPage() {
 
 // ---------- Company Details & Settings ----------
 export function CompanySettingsPage() {
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const profileQ = useQuery({ queryKey: ['company'], queryFn: () => apiFetch<CompanyProfileDto>('/company') });
   const settingsQ = useQuery({
     queryKey: ['settings'],
-    queryFn: () => apiFetch<{ estimateEnabled: boolean; defaultPaperSize: 'A4' | 'HALF_A4'; defaultOverdueDays: number }>('/settings'),
+    queryFn: () => apiFetch<{ estimateEnabled: boolean; defaultPaperSize: 'A4' | 'HALF_A4'; defaultOverdueDays: number; uiLanguage?: 'en' | 'ta' }>('/settings'),
   });
 
   const [name, setName] = React.useState('');
@@ -322,7 +325,7 @@ export function CompanySettingsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold text-ink">Company Details &amp; Settings</h1>
+      <h1 className="text-xl font-bold text-ink">{t('settings.title')}</h1>
       {msg && <div className="rounded bg-success/10 px-3 py-2 text-xs text-success">{msg}</div>}
       {err && <div className="rounded bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
 
@@ -367,8 +370,20 @@ export function CompanySettingsPage() {
         <Card title="Configurable Behaviour">
           {settingsQ.data && (
             <div className="space-y-4 text-sm">
+              <Select
+                label={t('settings.language')}
+                value={i18n.language === 'ta' ? 'ta' : 'en'}
+                onChange={(e) => {
+                  const lang = e.target.value === 'ta' ? 'ta' : 'en';
+                  setUiLanguage(lang);
+                  void updateSetting('uiLanguage', lang);
+                }}
+              >
+                <option value="en">{t('settings.languageEn')}</option>
+                <option value="ta">{t('settings.languageTa')}</option>
+              </Select>
               <label className="flex items-center justify-between gap-2">
-                <span>Estimate Bills Enabled (Q-09)</span>
+                <span>{t('settings.estimateEnabled')}</span>
                 <input
                   type="checkbox"
                   checked={settingsQ.data.estimateEnabled}
@@ -376,7 +391,7 @@ export function CompanySettingsPage() {
                 />
               </label>
               <Select
-                label="Default Paper Size"
+                label={t('settings.defaultPaperSize')}
                 value={settingsQ.data.defaultPaperSize}
                 onChange={(e) => updateSetting('defaultPaperSize', e.target.value)}
               >

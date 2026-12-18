@@ -7,9 +7,8 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "mysql"
+  url      = env("DATABASE_URL")
 }
 
 enum Region {
@@ -53,6 +52,7 @@ enum DocType {
   PURCHASE_RETURN
   PURCHASE_ORDER
   INWARD
+  RCM
   RECEIPT
   PAYMENT
   JOURNAL
@@ -73,28 +73,59 @@ enum StockSource {
   ADJUSTMENT
 }
 
+enum BillStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum CreditCash {
+  CREDIT
+  CASH
+}
+
+enum SaleType {
+  RETAIL
+  WHOLESALE
+  EXPORT
+}
+
+enum OutboxStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum ReminderStatus {
+  PENDING
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
 model CompanyProfile {
   id           Int      @id @default(1)
-  code         String   @unique
-  name         String
-  addressLines String[]
-  email        String?
-  phones       String[]
-  gstin        String?
-  stateCode    String   @default("33")
-  bankName     String?
-  bankAccount  String?
-  bankIfsc     String?
-  bankBranch   String?
-  terms        String?
-  logoDataUrl  String?
-  chipColor    String
+  code         String   @unique @db.VarChar(50)
+  name         String   @db.VarChar(191)
+  addressLines Json
+  email        String?  @db.VarChar(191)
+  phones       Json
+  gstin        String?  @db.VarChar(20)
+  stateCode    String   @default("33") @db.VarChar(10)
+  bankName     String?  @db.VarChar(120)
+  bankAccount  String?  @db.VarChar(64)
+  bankIfsc     String?  @db.VarChar(20)
+  bankBranch   String?  @db.VarChar(120)
+  terms        String?  @db.Text
+  logoDataUrl  String?  @db.LongText
+  chipColor    String   @db.VarChar(20)
   updatedAt    DateTime @updatedAt
 }
 
 model FinancialYear {
-  id        String   @id @default(uuid()) @db.Uuid
-  label     String   @unique
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  label     String   @unique @db.VarChar(32)
   startDate DateTime @db.Date
   endDate   DateTime @db.Date
   isCurrent Boolean  @default(false)
@@ -103,22 +134,25 @@ model FinancialYear {
   numberSeries   NumberSeries[]
   openingBalance LedgerOpeningBalance[]
   stockMovements StockMovement[]
+  bills          Bill[]
+  vouchers       Voucher[]
+  productions    Production[]
 }
 
 model Setting {
-  key       String   @id
+  key       String   @id @db.VarChar(100)
   value     Json
   updatedAt DateTime @updatedAt
 }
 
 /// One row per (document type, financial year). Allocated with SELECT ... FOR UPDATE at save time.
 model NumberSeries {
-  id              String        @id @default(uuid()) @db.Uuid
+  id              String        @id @default(uuid()) @db.VarChar(36)
   docType         DocType
-  financialYearId String        @db.Uuid
+  financialYearId String        @db.VarChar(36)
   financialYear   FinancialYear @relation(fields: [financialYearId], references: [id])
-  prefix          String        @default("")
-  format          String        @default("{number}/{fy}")
+  prefix          String        @default("") @db.VarChar(32)
+  format          String        @default("{number}/{fy}") @db.VarChar(64)
   padding         Int           @default(0)
   nextNumber      Int           @default(1)
   updatedAt       DateTime      @updatedAt
@@ -127,94 +161,93 @@ model NumberSeries {
 }
 
 model State {
-  code    String  @id
-  name    String
+  code    String  @id @db.VarChar(10)
+  name    String  @db.VarChar(100)
   isIndia Boolean @default(true)
 }
 
 /// Region -> tax mode mapping. Config table (pending CA confirmation, Q-07).
 model RegionTaxRule {
-  region    Region  @id
+  region    Region   @id
   taxMode   TaxMode
-  notes     String?
+  notes     String?  @db.Text
   updatedAt DateTime @updatedAt
 }
 
 model TaxRate {
-  id       String  @id @default(uuid()) @db.Uuid
+  id       String  @id @default(uuid()) @db.VarChar(36)
   percent  Decimal @unique @db.Decimal(5, 2)
-  label    String
+  label    String  @db.VarChar(64)
   isActive Boolean @default(true)
 }
 
 model Unit {
-  id    String @id @default(uuid()) @db.Uuid
-  code  String @unique
-  name  String
-  items Item[]
+  id        String     @id @default(uuid()) @db.VarChar(36)
+  code      String     @unique @db.VarChar(32)
+  name      String     @db.VarChar(64)
+  items     Item[]
+  billLines BillLine[]
 }
 
 model ItemGroup {
-  id    String @id @default(uuid()) @db.Uuid
-  name  String @unique
+  id    String @id @default(uuid()) @db.VarChar(36)
+  name  String @unique @db.VarChar(100)
   items Item[]
 }
 
 model Area {
-  id      String   @id @default(uuid()) @db.Uuid
-  name    String   @unique
+  id      String   @id @default(uuid()) @db.VarChar(36)
+  name    String   @unique @db.VarChar(100)
   ledgers Ledger[]
 }
 
 model PriceList {
-  id      String   @id @default(uuid()) @db.Uuid
-  name    String   @unique
+  id      String   @id @default(uuid()) @db.VarChar(36)
+  name    String   @unique @db.VarChar(100)
   ledgers Ledger[]
 }
 
 model Ledger {
-  id                String        @id @default(uuid()) @db.Uuid
-  name              String        @unique
-  category          PartyCategory
-  region            Region
-  addressLine1      String
-  addressLine2      String?
-  addressLine3      String?
-  addressLine4      String?
-  city              String?
-  pin               String?
-  stateCode         String?
-  country           String        @default("India")
-  gstin             String?
-  mobile            String
-  whatsappNumber    String?
-  whatsappConsent   Boolean       @default(false)
-  doNotRemind       Boolean       @default(false)
-  preferredLanguage String        @default("EN")
-  email             String?
-  creditDays        Int?
-  creditLimit       Decimal?      @db.Decimal(14, 2)
-  areaId            String?       @db.Uuid
-  area              Area?         @relation(fields: [areaId], references: [id])
-  priceListId       String?       @db.Uuid
-  priceList         PriceList?    @relation(fields: [priceListId], references: [id])
-  isActive          Boolean       @default(true)
+  id              String        @id @default(uuid()) @db.VarChar(36)
+  name            String        @unique @db.VarChar(191)
+  category        PartyCategory
+  region          Region
+  addressLine1    String        @db.Text
+  city            String?       @db.VarChar(100)
+  pin             String?       @db.VarChar(20)
+  stateCode       String?       @db.VarChar(64)
+  country         String        @default("India") @db.VarChar(100)
+  gstin           String?       @db.VarChar(20)
+  mobile          String        @db.VarChar(30)
+  whatsappNumber  String?       @db.VarChar(30)
+  whatsappConsent Boolean       @default(false)
+  doNotRemind     Boolean       @default(false)
+  email           String?       @db.VarChar(191)
+  areaId          String?       @db.VarChar(36)
+  area            Area?         @relation(fields: [areaId], references: [id])
+  priceListId     String?       @db.VarChar(36)
+  priceList       PriceList?    @relation(fields: [priceListId], references: [id])
+  isActive        Boolean       @default(true)
   /// Set once any transaction references the ledger; used rows can only be deactivated.
   hasTransactions   Boolean       @default(false)
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
   openingBalances LedgerOpeningBalance[]
+  bills           Bill[]                 @relation("BillParty")
+  shippedBills    Bill[]                 @relation("BillShipTo")
+  voucherLines    VoucherLine[]
+  reminderMsgs    ReminderMessage[]
 
   @@index([gstin])
   @@index([isActive])
 }
 
 model LedgerOpeningBalance {
-  id              String        @id @default(uuid()) @db.Uuid
-  ledgerId        String        @db.Uuid
+  id              String        @id @default(uuid()) @db.VarChar(36)
+  ledgerId        String        @db.VarChar(36)
   ledger          Ledger        @relation(fields: [ledgerId], references: [id])
-  financialYearId String        @db.Uuid
+  financialYearId String        @db.VarChar(36)
   financialYear   FinancialYear @relation(fields: [financialYearId], references: [id])
   amount          Decimal       @db.Decimal(14, 2)
   type            DrCr
@@ -223,29 +256,34 @@ model LedgerOpeningBalance {
 }
 
 model Item {
-  id              String    @id @default(uuid()) @db.Uuid
-  code            String    @unique
-  name            String
-  printName       String?
+  id              String     @id @default(uuid()) @db.VarChar(36)
+  code            String     @unique @db.VarChar(64)
+  name            String     @db.VarChar(191)
+  printName       String?    @db.VarChar(191)
   itemType        ItemType
-  unitId          String    @db.Uuid
-  unit            Unit      @relation(fields: [unitId], references: [id])
-  groupId         String?   @db.Uuid
+  unitId          String     @db.VarChar(36)
+  unit            Unit       @relation(fields: [unitId], references: [id])
+  groupId         String?    @db.VarChar(36)
   group           ItemGroup? @relation(fields: [groupId], references: [id])
-  hsn             String
-  gstPercent      Decimal   @db.Decimal(5, 2)
-  purchaseRate    Decimal   @default(0) @db.Decimal(14, 2)
-  costRate        Decimal   @default(0) @db.Decimal(14, 2)
-  saleRate        Decimal   @default(0) @db.Decimal(14, 2)
-  mrp             Decimal   @default(0) @db.Decimal(14, 2)
-  minStock        Decimal   @default(0) @db.Decimal(14, 3)
-  packing         String?
-  isActive        Boolean   @default(true)
-  hasTransactions Boolean   @default(false)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  hsn             String     @db.VarChar(20)
+  gstPercent      Decimal    @db.Decimal(5, 2)
+  purchaseRate    Decimal    @default(0) @db.Decimal(14, 2)
+  costRate        Decimal    @default(0) @db.Decimal(14, 2)
+  saleRate        Decimal    @default(0) @db.Decimal(14, 2)
+  mrp             Decimal    @default(0) @db.Decimal(14, 2)
+  minStock        Decimal    @default(0) @db.Decimal(14, 3)
+  packing         String?    @db.VarChar(64)
+  isActive        Boolean    @default(true)
+  hasTransactions Boolean    @default(false)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
 
   stockMovements StockMovement[]
+  billLines      BillLine[]
+  bomFinished    ItemBom[]         @relation("BomFinished")
+  bomRaw         ItemBom[]         @relation("BomRaw")
+  productions    Production[]
+  prodInputs     ProductionInput[]
 
   @@index([name])
   @@index([isActive])
@@ -254,17 +292,17 @@ model Item {
 
 /// Movement-based stock. Quantity is signed (+ in, - out). Everything reconciles from here.
 model StockMovement {
-  id              String        @id @default(uuid()) @db.Uuid
-  itemId          String        @db.Uuid
+  id              String        @id @default(uuid()) @db.VarChar(36)
+  itemId          String        @db.VarChar(36)
   item            Item          @relation(fields: [itemId], references: [id])
   date            DateTime      @db.Date
-  financialYearId String        @db.Uuid
+  financialYearId String        @db.VarChar(36)
   financialYear   FinancialYear @relation(fields: [financialYearId], references: [id])
   qty             Decimal       @db.Decimal(14, 3)
   rate            Decimal       @default(0) @db.Decimal(14, 2)
   sourceType      StockSource
-  sourceId        String?
-  note            String?
+  sourceId        String?       @db.VarChar(36)
+  note            String?       @db.Text
   createdAt       DateTime      @default(now())
 
   @@index([itemId, date])
@@ -272,16 +310,264 @@ model StockMovement {
 }
 
 model AuditLog {
-  id        String   @id @default(uuid()) @db.Uuid
-  entity    String
-  entityId  String
-  action    String
-  staffName String?
-  reason    String?
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  entity    String   @db.VarChar(64)
+  entityId  String   @db.VarChar(36)
+  action    String   @db.VarChar(64)
+  staffName String?  @db.VarChar(100)
+  reason    String?  @db.Text
   before    Json?
   after     Json?
   createdAt DateTime @default(now())
 
   @@index([entity, entityId])
   @@index([createdAt])
+}
+
+model Bill {
+  id               String         @id @default(uuid()) @db.VarChar(36)
+  docType          DocType
+  billNumber       String         @db.VarChar(64)
+  seriesNumber     Int
+  date             DateTime       @db.Date
+  financialYearId  String         @db.VarChar(36)
+  financialYear    FinancialYear  @relation(fields: [financialYearId], references: [id])
+  partyId          String         @db.VarChar(36)
+  party            Ledger         @relation("BillParty", fields: [partyId], references: [id])
+  shipToId         String?        @db.VarChar(36)
+  shipTo           Ledger?        @relation("BillShipTo", fields: [shipToId], references: [id])
+  region           Region
+  taxMode          TaxMode
+  counter          String         @default("Main Counter") @db.VarChar(64)
+  saleType         SaleType       @default(WHOLESALE)
+  creditCash       CreditCash     @default(CREDIT)
+  supplierBillNo   String?        @db.VarChar(64)
+  supplierBillDate DateTime?      @db.Date
+  freight          Decimal        @default(0) @db.Decimal(14, 2)
+  otherCharges     Decimal        @default(0) @db.Decimal(14, 2)
+  taxable          Decimal        @default(0) @db.Decimal(14, 2)
+  cgst             Decimal        @default(0) @db.Decimal(14, 2)
+  sgst             Decimal        @default(0) @db.Decimal(14, 2)
+  igst             Decimal        @default(0) @db.Decimal(14, 2)
+  roundOff         Decimal        @default(0) @db.Decimal(14, 2)
+  total            Decimal        @default(0) @db.Decimal(14, 2)
+  received         Decimal        @default(0) @db.Decimal(14, 2)
+  oldBalance       Decimal        @default(0) @db.Decimal(14, 2)
+  status           BillStatus     @default(ACTIVE)
+  cancelReason     String?        @db.Text
+  transport        Json?
+  convertedFromId  String?        @db.VarChar(36)
+  version          Int            @default(1)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  lines       BillLine[]
+  taxSummary  BillTaxSummary[]
+  allocations VoucherAllocation[]
+
+  @@unique([docType, financialYearId, billNumber])
+  @@index([date])
+  @@index([partyId])
+  @@index([partyId, date, seriesNumber])
+  @@index([docType, status])
+}
+
+model BillLine {
+  id          String  @id @default(uuid()) @db.VarChar(36)
+  billId      String  @db.VarChar(36)
+  bill        Bill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  sno         Int
+  itemId      String  @db.VarChar(36)
+  item        Item    @relation(fields: [itemId], references: [id])
+  description String  @db.VarChar(255)
+  hsn         String  @db.VarChar(20)
+  gstPercent  Decimal @db.Decimal(5, 2)
+  qty         Decimal @db.Decimal(14, 3)
+  unitId      String  @db.VarChar(36)
+  unit        Unit    @relation(fields: [unitId], references: [id])
+  rate        Decimal @db.Decimal(14, 2)
+  discountPct Decimal @default(0) @db.Decimal(5, 2)
+  discountAmt Decimal @default(0) @db.Decimal(14, 2)
+  taxable     Decimal @db.Decimal(14, 2)
+  cgst        Decimal @default(0) @db.Decimal(14, 2)
+  sgst        Decimal @default(0) @db.Decimal(14, 2)
+  igst        Decimal @default(0) @db.Decimal(14, 2)
+  amount      Decimal @db.Decimal(14, 2)
+
+  @@index([billId])
+  @@index([itemId])
+  @@index([itemId, billId])
+}
+
+model BillTaxSummary {
+  id         String  @id @default(uuid()) @db.VarChar(36)
+  billId     String  @db.VarChar(36)
+  bill       Bill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  hsn        String  @db.VarChar(20)
+  gstPercent Decimal @db.Decimal(5, 2)
+  taxable    Decimal @db.Decimal(14, 2)
+  cgst       Decimal @default(0) @db.Decimal(14, 2)
+  sgst       Decimal @default(0) @db.Decimal(14, 2)
+  igst       Decimal @default(0) @db.Decimal(14, 2)
+  totalTax   Decimal @db.Decimal(14, 2)
+
+  @@index([billId])
+}
+
+model ItemBom {
+  id             String  @id @default(uuid()) @db.VarChar(36)
+  finishedItemId String  @db.VarChar(36)
+  finishedItem   Item    @relation("BomFinished", fields: [finishedItemId], references: [id], onDelete: Cascade)
+  rawItemId      String  @db.VarChar(36)
+  rawItem        Item    @relation("BomRaw", fields: [rawItemId], references: [id])
+  qtyPerUnit     Decimal @db.Decimal(14, 3)
+
+  @@unique([finishedItemId, rawItemId])
+}
+
+model Production {
+  id              String            @id @default(uuid()) @db.VarChar(36)
+  prodNumber      String            @db.VarChar(64)
+  date            DateTime          @db.Date
+  financialYearId String            @db.VarChar(36)
+  financialYear   FinancialYear     @relation(fields: [financialYearId], references: [id])
+  finishedItemId  String            @db.VarChar(36)
+  finishedItem    Item              @relation(fields: [finishedItemId], references: [id])
+  qtyProduced     Decimal           @db.Decimal(14, 3)
+  note            String?           @db.Text
+  status          BillStatus        @default(ACTIVE)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  inputs          ProductionInput[]
+
+  @@index([date])
+}
+
+model ProductionInput {
+  id           String     @id @default(uuid()) @db.VarChar(36)
+  productionId String     @db.VarChar(36)
+  production   Production @relation(fields: [productionId], references: [id], onDelete: Cascade)
+  rawItemId    String     @db.VarChar(36)
+  rawItem      Item       @relation(fields: [rawItemId], references: [id])
+  qtyConsumed  Decimal    @db.Decimal(14, 3)
+}
+
+model Voucher {
+  id              String              @id @default(uuid()) @db.VarChar(36)
+  docType         DocType
+  voucherNumber   String              @db.VarChar(64)
+  date            DateTime            @db.Date
+  financialYearId String              @db.VarChar(36)
+  financialYear   FinancialYear       @relation(fields: [financialYearId], references: [id])
+  narration       String?             @db.Text
+  totalAmount     Decimal             @db.Decimal(14, 2)
+  status          BillStatus          @default(ACTIVE)
+  cancelReason    String?             @db.Text
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  lines           VoucherLine[]
+  allocations     VoucherAllocation[]
+
+  @@index([date])
+  @@index([docType])
+}
+
+model VoucherLine {
+  id        String  @id @default(uuid()) @db.VarChar(36)
+  voucherId String  @db.VarChar(36)
+  voucher   Voucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  ledgerId  String  @db.VarChar(36)
+  ledger    Ledger  @relation(fields: [ledgerId], references: [id])
+  type      DrCr
+  amount    Decimal @db.Decimal(14, 2)
+
+  @@index([ledgerId])
+}
+
+model VoucherAllocation {
+  id        String  @id @default(uuid()) @db.VarChar(36)
+  voucherId String  @db.VarChar(36)
+  voucher   Voucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  billId    String  @db.VarChar(36)
+  bill      Bill    @relation(fields: [billId], references: [id])
+  amount    Decimal @db.Decimal(14, 2)
+
+  @@index([billId])
+}
+
+model PrintTemplate {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  formatKey String   @unique @db.VarChar(64)
+  name      String   @db.VarChar(120)
+  paperSize String   @default("A4") @db.VarChar(32)
+  status    String   @default("PENDING_SIGNOFF") @db.VarChar(32)
+  html      String?  @db.LongText
+  css       String?  @db.LongText
+  updatedAt DateTime @updatedAt
+}
+
+model OutboxMessage {
+  id         String       @id @default(uuid()) @db.VarChar(36)
+  channel    String       @db.VarChar(32)
+  recipient  String       @db.VarChar(191)
+  subject    String?      @db.VarChar(255)
+  payload    Json
+  status     OutboxStatus @default(QUEUED)
+  attempts   Int          @default(0)
+  lastError  String?      @db.Text
+  externalId String?      @db.VarChar(128)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([status])
+}
+
+model WhatsappTemplate {
+  id       String @id @default(uuid()) @db.VarChar(36)
+  name     String @db.VarChar(100)
+  language String @db.VarChar(20)
+  category String @default("UTILITY") @db.VarChar(32)
+  body     String @db.Text
+  status   String @default("APPROVED") @db.VarChar(32)
+
+  @@unique([name, language])
+}
+
+model ReminderBatch {
+  id         String            @id @default(uuid()) @db.VarChar(36)
+  approvedAt DateTime          @default(now())
+  staffName  String?           @db.VarChar(100)
+  totalCount Int
+  messages   ReminderMessage[]
+}
+
+model ReminderMessage {
+  id             String         @id @default(uuid()) @db.VarChar(36)
+  batchId        String         @db.VarChar(36)
+  batch          ReminderBatch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  ledgerId       String         @db.VarChar(36)
+  ledger         Ledger         @relation(fields: [ledgerId], references: [id])
+  whatsappNumber String         @db.VarChar(30)
+  language       String         @default("EN") @db.VarChar(10)
+  pendingAmount  Decimal        @db.Decimal(14, 2)
+  billNumbers    String         @db.Text
+  oldestBillDate DateTime       @db.Date
+  status         ReminderStatus @default(QUEUED)
+  metaMessageId  String?        @db.VarChar(128)
+  error          String?        @db.Text
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([ledgerId, createdAt])
+  @@index([metaMessageId])
+}
+
+model WhatsappStatusEvent {
+  id            String   @id @default(uuid()) @db.VarChar(36)
+  metaMessageId String   @db.VarChar(128)
+  status        String   @db.VarChar(32)
+  rawPayload    Json
+  createdAt     DateTime @default(now())
+
+  @@index([metaMessageId])
 }

@@ -101,6 +101,7 @@ const listQuery = paginationSchema.extend({
   gstPercent: z.string().optional(),
   minRate: z.string().optional(),
   maxRate: z.string().optional(),
+  partyId: z.string().uuid().optional(),
   active: z.enum(['true', 'false', 'all']).default('true'),
 });
 
@@ -161,8 +162,9 @@ export function itemRoutes(): Router {
         ...(q.minRate || q.maxRate
           ? { saleRate: { ...(q.minRate ? { gte: q.minRate } : {}), ...(q.maxRate ? { lte: q.maxRate } : {}) } }
           : {}),
+        ...(q.partyId ? { billLines: { some: { bill: { partyId: q.partyId, status: 'ACTIVE' } } } } : {}),
         ...(q.active !== 'all' ? { isActive: q.active === 'true' } : {}),
-        ...(q.q ? { OR: [{ name: { contains: q.q, mode: 'insensitive' } }, { code: { contains: q.q, mode: 'insensitive' } }] } : {}),
+        ...(q.q ? { OR: [{ name: { contains: q.q } }, { code: { contains: q.q } }] } : {}),
       };
       const fy = await currentFinancialYear(db);
       const [total, rows] = await Promise.all([
@@ -171,6 +173,20 @@ export function itemRoutes(): Router {
       ]);
       const open = await openingMap(db, fy.id, rows.map((x) => x.id));
       res.json({ items: rows.map((i) => toDto(i, open.get(i.id))), total, page: q.page, pageSize: q.pageSize });
+    },
+  });
+
+  mount(r, P, {
+    method: 'get', path: '/next-code', tag, summary: 'Next auto-generated item code',
+    handler: async (req, res) => {
+      const db = req.db!;
+      let n = (await db.item.count()) + 1;
+      let code = `ITM-${String(n).padStart(4, '0')}`;
+      while (await db.item.findUnique({ where: { code }, select: { id: true } })) {
+        n += 1;
+        code = `ITM-${String(n).padStart(4, '0')}`;
+      }
+      res.json({ code });
     },
   });
 

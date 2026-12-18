@@ -6,18 +6,17 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "mysql"
+  url      = env("DATABASE_URL")
 }
 
 model AuthAccount {
-  id             String    @id @default(uuid()) @db.Uuid
-  email          String    @unique
-  passwordHash   String
+  id             String    @id @default(uuid()) @db.VarChar(36)
+  email          String    @unique @db.VarChar(191)
+  passwordHash   String    @db.VarChar(255)
   failedAttempts Int       @default(0)
   lockedUntil    DateTime?
-  lastCompany    String?
+  lastCompany    String?   @db.VarChar(50)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -26,10 +25,10 @@ model AuthAccount {
 
 model Session {
   /// sha256 of the random session token stored in the cookie
-  id              String      @id
-  accountId       String      @db.Uuid
+  id              String      @id @db.VarChar(128)
+  accountId       String      @db.VarChar(36)
   account         AuthAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  selectedCompany String?
+  selectedCompany String?     @db.VarChar(50)
   createdAt       DateTime    @default(now())
   lastSeenAt      DateTime    @default(now())
   expiresAt       DateTime
@@ -39,6 +38,6 @@ model Session {
 }
 
 model SystemSetting {
-  key   String @id
+  key   String @id @db.VarChar(100)
   value Json
 }

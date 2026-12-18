@@ -21,6 +21,12 @@ import { authRoutes, companyProfileRoutes } from './modules/auth';
 import { ledgerRoutes } from './modules/ledgers';
 import { itemRoutes } from './modules/items';
 import { masterRoutes } from './modules/masters';
+import { billRoutes } from './modules/bills';
+import { stockProductionRoutes } from './modules/stockProduction';
+import { voucherRoutes } from './modules/vouchers';
+import { reportRoutes } from './modules/reports';
+import { printShareRoutes } from './modules/printShare';
+import { reminderAndAdminRoutes, whatsappWebhookRoutes } from './modules/remindersAdmin';
 import { mount } from './api';
 
 export interface AppDeps {
@@ -41,7 +47,7 @@ export function buildOpenApiDocument() {
   });
 }
 
-const PUBLIC_PATHS = new Set(['/auth/login', '/auth/logout', '/health']);
+const PUBLIC_PATHS = new Set(['/auth/login', '/auth/logout', '/health', '/whatsapp/webhook']);
 
 export function createApp({ env, registry, logger }: AppDeps): Express {
   const app = express();
@@ -52,7 +58,7 @@ export function createApp({ env, registry, logger }: AppDeps): Express {
   const auth = new AuthService(registry.system(), env);
 
   app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/api/v1/health' } }));
-  app.use(ipAllowList(env.ALLOWED_CIDRS));
+  app.use(ipAllowList(env.ALLOWED_CIDRS, ['/api/v1/whatsapp/webhook']));
 
   app.use('/api/docs', helmet({ contentSecurityPolicy: false }));
   app.use((req, res, next) => (req.path.startsWith('/api/docs') ? next() : helmet()(req, res, next)));
@@ -77,6 +83,7 @@ export function createApp({ env, registry, logger }: AppDeps): Express {
   });
 
   api.use((req, res, next) => (PUBLIC_PATHS.has(req.path) ? next() : requireAuth(req, res, next)));
+  api.use(whatsappWebhookRoutes(registry));
   api.use(authRoutes({ env, registry, auth, sessions }));
 
   // Everything below runs against the company chosen in the SESSION.
@@ -85,6 +92,12 @@ export function createApp({ env, registry, logger }: AppDeps): Express {
   api.use(ledgerRoutes());
   api.use(itemRoutes());
   api.use(masterRoutes());
+  api.use(billRoutes());
+  api.use(stockProductionRoutes());
+  api.use(voucherRoutes());
+  api.use(reportRoutes());
+  api.use(printShareRoutes());
+  api.use(reminderAndAdminRoutes());
   api.use((_req, _res, next) => next(new HttpError(404, 'NOT_FOUND', 'Unknown endpoint')));
 
   app.use('/api/v1', api);
