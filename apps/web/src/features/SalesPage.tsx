@@ -17,6 +17,8 @@ import {
   ClipboardPaste,
   Copy,
   FileText,
+  Mail,
+  MessageSquare,
   Package,
   Plus,
   Printer,
@@ -139,6 +141,12 @@ export function SalesPage() {
   const [savedNotice, setSavedNotice] = React.useState<string | null>(null);
 
   React.useEffect(() => {
+    if (!savedNotice) return;
+    const tmr = setTimeout(() => setSavedNotice(null), 2000);
+    return () => clearTimeout(tmr);
+  }, [savedNotice]);
+
+  React.useEffect(() => {
     const editParam = sp.get('edit');
     if (editParam) {
       setEditingId(editParam);
@@ -207,6 +215,7 @@ function SalesList({
   const [docType, setDocType] = React.useState('');
   const [partyId, setPartyId] = React.useState('');
   const [paymentStatus, setPaymentStatus] = React.useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
+  const [creditCash, setCreditCash] = React.useState<'ALL' | 'CASH' | 'CREDIT'>('ALL');
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
   const [page, setPage] = React.useState(1);
@@ -221,13 +230,14 @@ function SalesList({
   }, [company]);
 
   const listQ = useQuery({
-    queryKey: ['sales', q, docType, partyId, paymentStatus, from, to, page],
+    queryKey: ['sales', q, docType, partyId, paymentStatus, creditCash, from, to, page],
     queryFn: () => {
       const p = new URLSearchParams({ page: String(page), pageSize: '50' });
       if (q.trim()) p.set('q', q.trim());
       if (docType) p.set('docType', docType);
       if (partyId) p.set('partyId', partyId);
       if (paymentStatus !== 'ALL') p.set('paymentStatus', paymentStatus);
+      if (creditCash !== 'ALL') p.set('creditCash', creditCash);
       if (from) p.set('from', from);
       if (to) p.set('to', to);
       return apiFetch<{
@@ -240,7 +250,7 @@ function SalesList({
 
   React.useEffect(() => {
     setPage(1);
-  }, [q, docType, partyId, paymentStatus, from, to]);
+  }, [q, docType, partyId, paymentStatus, creditCash, from, to]);
 
   async function doCancel(e: React.FormEvent) {
     e.preventDefault();
@@ -294,6 +304,11 @@ function SalesList({
             <option value="ALL">All</option>
             <option value="OUTSTANDING">Outstanding</option>
             <option value="PAID">Paid</option>
+          </Select>
+          <Select label="Mode" value={creditCash} onChange={(e) => setCreditCash(e.target.value as 'ALL' | 'CASH' | 'CREDIT')}>
+            <option value="ALL">All (Cash &amp; Credit)</option>
+            <option value="CASH">Cash</option>
+            <option value="CREDIT">Credit</option>
           </Select>
           <Input label="From Date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           <Input label="To Date" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
@@ -1566,6 +1581,7 @@ function SalesEntry({
 function PrintShareModal({ bill, onClose }: { bill: BillDto | null; onClose: () => void }) {
   const [paperSize, setPaperSize] = React.useState<'A4' | 'HALF_A4'>('A4');
   const [copies, setCopies] = React.useState<string[]>(['Original for Recipient']);
+  const [msg, setMsg] = React.useState<string | null>(null);
 
   if (!bill) return null;
 
@@ -1580,13 +1596,24 @@ function PrintShareModal({ bill, onClose }: { bill: BillDto | null; onClose: () 
     window.open(URL.createObjectURL(blob), '_blank');
   }
 
+  async function share(channel: 'gmail' | 'whatsapp') {
+    setMsg(null);
+    try {
+      await apiFetch(`/share/${channel}`, { method: 'POST', body: JSON.stringify({ billId: bill!.id }) });
+      setMsg(`Queued for ${channel.toUpperCase()} delivery.`);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Share failed');
+    }
+  }
+
   function toggleCopy(label: string) {
     setCopies((prev) => (prev.includes(label) ? (prev.length > 1 ? prev.filter((x) => x !== label) : prev) : [...prev, label]));
   }
 
   return (
-    <Modal open={!!bill} title={`Print — ${bill.billNumber}`} onClose={onClose}>
+    <Modal open={!!bill} title={`Print & Share — ${bill.billNumber}`} onClose={onClose}>
       <div className="space-y-4">
+        {msg && <div className="rounded bg-info/10 px-3 py-2 text-xs text-info">{msg}</div>}
         <Select label="Paper Size" value={paperSize} onChange={(e) => setPaperSize(e.target.value as 'A4' | 'HALF_A4')}>
           <option value="A4">Full A4</option>
           <option value="HALF_A4">Half A4</option>
@@ -1599,9 +1626,10 @@ function PrintShareModal({ bill, onClose }: { bill: BillDto | null; onClose: () 
             </label>
           ))}
         </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button size="sm" variant="secondary" onClick={onClose}>Close</Button>
-          <Button size="sm" onClick={openPdf} className="whitespace-nowrap"><FileText className="h-3.5 w-3.5" /> Print / Preview PDF</Button>
+        <div className="grid grid-cols-3 gap-2 pt-2">
+          <Button size="sm" onClick={openPdf} className="whitespace-nowrap"><FileText className="h-3.5 w-3.5" /> Preview / PDF</Button>
+          <Button size="sm" variant="secondary" onClick={() => share('gmail')} className="whitespace-nowrap"><Mail className="h-3.5 w-3.5" /> Send Gmail</Button>
+          <Button size="sm" variant="secondary" onClick={() => share('whatsapp')} className="whitespace-nowrap"><MessageSquare className="h-3.5 w-3.5" /> WhatsApp</Button>
         </div>
       </div>
     </Modal>

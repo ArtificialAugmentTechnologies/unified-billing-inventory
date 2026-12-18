@@ -25,6 +25,7 @@ const billListQuery = paginationSchema.extend({
   q: z.string().trim().optional(),
   status: z.enum(['ACTIVE', 'CANCELLED', 'ALL']).default('ACTIVE'),
   paymentStatus: z.enum(['OUTSTANDING', 'PAID', 'ALL']).default('ALL'),
+  creditCash: z.enum(['CREDIT', 'CASH']).optional(),
 });
 
 type BillRowPayload = Prisma.BillGetPayload<{
@@ -347,6 +348,7 @@ export function billRoutes(): Router {
         const where: Prisma.BillWhereInput = {
           docType: q.docType ? (q.docType as DocType) : { in: [...defaultTypes] },
           ...(q.partyId ? { partyId: q.partyId } : {}),
+          ...(q.creditCash ? { creditCash: q.creditCash } : {}),
           ...(q.status !== 'ALL' ? { status: q.status } : {}),
           ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(`${q.from}T00:00:00Z`) } : {}), ...(q.to ? { lte: new Date(`${q.to}T23:59:59Z`) } : {}) } } : {}),
           ...(q.q ? { OR: [{ billNumber: { contains: q.q } }, { party: { name: { contains: q.q } } }] } : {}),

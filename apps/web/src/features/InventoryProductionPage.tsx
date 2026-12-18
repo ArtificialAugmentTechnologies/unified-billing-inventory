@@ -28,9 +28,11 @@ export function InventoryPage() {
   const [lowOnly, setLowOnly] = React.useState(() => sp.get('low') === '1');
   const [ledgerItemId, setLedgerItemId] = React.useState<string | null>(null);
   const [adjOpen, setAdjOpen] = React.useState(false);
+  const [adjMode, setAdjMode] = React.useState<'ADD' | 'DEDUCT'>('ADD');
   const [adjItemId, setAdjItemId] = React.useState('');
   const [adjQty, setAdjQty] = React.useState('');
   const [adjNote, setAdjNote] = React.useState('');
+  const [adjErr, setAdjErr] = React.useState<string | null>(null);
   const [editTarget, setEditTarget] = React.useState<StockRow | null>(null);
   const [newStockQty, setNewStockQty] = React.useState('');
   const [editReason, setEditReason] = React.useState('Physical stock count update');
@@ -54,7 +56,8 @@ export function InventoryPage() {
   async function submitEditStock(e: React.FormEvent) {
     e.preventDefault();
     if (!editTarget) return;
-    const diff = new Decimal(newStockQty || '0').minus(editTarget.qty);
+    const wholeTarget = Math.round(Number(newStockQty || '0'));
+    const diff = new Decimal(wholeTarget).minus(editTarget.qty);
     if (diff.isZero()) {
       setEditTarget(null);
       return;
@@ -64,7 +67,7 @@ export function InventoryPage() {
       body: JSON.stringify({
         itemId: editTarget.id,
         date: new Date().toISOString().slice(0, 10),
-        qty: diff.toFixed(3),
+        qty: diff.toFixed(0),
         note: editReason || 'Stock edit',
       }),
     });
@@ -75,19 +78,32 @@ export function InventoryPage() {
 
   async function submitAdj(e: React.FormEvent) {
     e.preventDefault();
-    await apiFetch('/stock/adjustments', {
-      method: 'POST',
-      body: JSON.stringify({
-        itemId: adjItemId,
-        date: new Date().toISOString().slice(0, 10),
-        qty: adjQty,
-        note: adjNote,
-      }),
-    });
-    setAdjOpen(false);
-    setAdjQty('');
-    setAdjNote('');
-    await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+    setAdjErr(null);
+    try {
+      const raw = adjQty.trim().replace(/^\+/, '');
+      const absNum = Math.abs(Math.round(Number(raw)));
+      if (!absNum || Number.isNaN(absNum)) {
+        setAdjErr('Enter a valid whole number quantity');
+        return;
+      }
+      const signed = adjMode === 'DEDUCT' || raw.startsWith('-') ? `-${absNum}` : `${absNum}`;
+      await apiFetch('/stock/adjustments', {
+        method: 'POST',
+        body: JSON.stringify({
+          itemId: adjItemId,
+          date: new Date().toISOString().slice(0, 10),
+          qty: signed,
+          note: adjNote || (adjMode === 'ADD' ? 'New stock added' : 'Stock deducted'),
+        }),
+      });
+      setAdjOpen(false);
+      setAdjQty('');
+      setAdjNote('');
+      await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+    } catch (ex) {
+      setAdjErr(ex instanceof Error ? ex.message : 'Failed to save stock adjustment');
+    }
   }
 
   return (
@@ -97,7 +113,29 @@ export function InventoryPage() {
           <h1 className="text-xl font-bold text-ink">Inventory &amp; Stock Ledger</h1>
           <p className="text-xs text-muted">Movement-based stock — reconciles across sales, purchases, adjustments &amp; production</p>
         </div>
-        <Button onClick={() => setAdjOpen(true)}><Plus className="h-4 w-4" /> Stock Adjustment</Button>
+        <div className="flex gap-2">
+          <Button
+            onClick={() => {
+              setAdjMode('ADD');
+              setAdjErr(null);
+              setAdjNote('New stock added');
+              setAdjOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" /> Add New Stock
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setAdjMode('DEDUCT');
+              setAdjErr(null);
+              setAdjNote('');
+              setAdjOpen(true);
+            }}
+          >
+            Stock Adjustment
+          </Button>
+        </div>
       </div>
 
       <Card>
@@ -133,9 +171,9 @@ export function InventoryPage() {
                 <td className="px-3 py-2 font-medium">{r.name}</td>
                 <td className="px-3 py-2"><Badge>{r.itemType}</Badge></td>
                 <td className="px-3 py-2 text-right tabular-nums font-semibold">
-                  <span className={r.isLow ? 'text-danger' : 'text-ink'}>{r.qty} {r.unit}</span>
+                  <span className={r.isLow ? 'text-danger' : 'text-ink'}>{Math.round(Number(r.qty))} {r.unit}</span>
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums text-xs text-muted">{r.minStock}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-xs text-muted">{Math.round(Number(r.minStock))}</td>
                 <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(r.value)}</td>
                 <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="flex justify-end gap-1.5">
@@ -144,7 +182,7 @@ export function InventoryPage() {
                       variant="secondary"
                       onClick={() => {
                         setEditTarget(r);
-                        setNewStockQty(r.qty);
+                        setNewStockQty(String(Math.round(Number(r.qty))));
                         setEditReason('Physical stock count update');
                       }}
                     >
@@ -203,14 +241,15 @@ export function InventoryPage() {
       <Modal open={!!editTarget} title={`Edit Stock: ${editTarget?.name ?? ''}`} onClose={() => setEditTarget(null)}>
         <form onSubmit={submitEditStock} className="space-y-3">
           <div className="rounded bg-zebra px-3 py-2 text-xs text-muted">
-            Current Stock: <b className="text-ink tabular-nums">{editTarget?.qty} {editTarget?.unit}</b>
+            Current Stock: <b className="text-ink tabular-nums">{editTarget ? Math.round(Number(editTarget.qty)) : 0} {editTarget?.unit}</b>
           </div>
           <Input
             label={`New Stock Quantity (${editTarget?.unit ?? ''})`}
             type="number"
-            step="0.001"
+            step="1"
+            inputMode="numeric"
             value={newStockQty}
-            onChange={(e) => setNewStockQty(e.target.value)}
+            onChange={(e) => setNewStockQty(e.target.value.replace(/[^\d-]/g, ''))}
             required
             autoFocus
           />
@@ -227,17 +266,32 @@ export function InventoryPage() {
         </form>
       </Modal>
 
-      <Modal open={adjOpen} title="Stock Adjustment" onClose={() => setAdjOpen(false)}>
+      <Modal open={adjOpen} title={adjMode === 'ADD' ? 'Add New Stock' : 'Stock Adjustment'} onClose={() => setAdjOpen(false)}>
         <form onSubmit={submitAdj} className="space-y-3">
+          {adjErr && <div className="rounded bg-danger/10 px-3 py-2 text-xs text-danger">{adjErr}</div>}
+          <Select label="Action" value={adjMode} onChange={(e) => setAdjMode(e.target.value as 'ADD' | 'DEDUCT')}>
+            <option value="ADD">Add Stock (+)</option>
+            <option value="DEDUCT">Deduct Stock (-)</option>
+          </Select>
           <Select label="Item" value={adjItemId} onChange={(e) => setAdjItemId(e.target.value)} required>
             <option value="">— Select Item —</option>
             {(stockQ.data?.items ?? []).map((i) => <option key={i.id} value={i.id}>{i.code} — {i.name}</option>)}
           </Select>
-          <Input label="Quantity (+ to add, - to deduct)" value={adjQty} onChange={(e) => setAdjQty(e.target.value)} required placeholder="e.g. -5 or 10" />
+          <Input
+            label="Quantity (Whole Number)"
+            type="number"
+            step="1"
+            min="1"
+            inputMode="numeric"
+            value={adjQty}
+            onChange={(e) => setAdjQty(e.target.value.replace(/\D/g, ''))}
+            required
+            placeholder="e.g. 80"
+          />
           <Input label="Reason / Note" value={adjNote} onChange={(e) => setAdjNote(e.target.value)} required />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setAdjOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Adjustment</Button>
+            <Button type="submit">{adjMode === 'ADD' ? 'Add Stock' : 'Save Adjustment'}</Button>
           </div>
         </form>
       </Modal>

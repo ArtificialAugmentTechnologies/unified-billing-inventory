@@ -87,6 +87,7 @@ export function PurchasesPage() {
   const [allSuppliersRecent, setAllSuppliersRecent] = React.useState(false);
   const [filterPartyId, setFilterPartyId] = React.useState('');
   const [paymentStatus, setPaymentStatus] = React.useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
+  const [creditCash, setCreditCash] = React.useState<'ALL' | 'CASH' | 'CREDIT'>('ALL');
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
   const [page, setPage] = React.useState(1);
@@ -97,11 +98,12 @@ export function PurchasesPage() {
   const [cancelReason, setCancelReason] = React.useState('');
 
   const listQ = useQuery({
-    queryKey: ['purchases', filterPartyId, paymentStatus, from, to, page],
+    queryKey: ['purchases', filterPartyId, paymentStatus, creditCash, from, to, page],
     queryFn: () => {
       const p = new URLSearchParams({ page: String(page), pageSize: '50' });
       if (filterPartyId) p.set('partyId', filterPartyId);
       if (paymentStatus !== 'ALL') p.set('paymentStatus', paymentStatus);
+      if (creditCash !== 'ALL') p.set('creditCash', creditCash);
       if (from) p.set('from', from);
       if (to) p.set('to', to);
       return apiFetch<{
@@ -114,7 +116,7 @@ export function PurchasesPage() {
 
   React.useEffect(() => {
     setPage(1);
-  }, [filterPartyId, paymentStatus, from, to]);
+  }, [filterPartyId, paymentStatus, creditCash, from, to]);
 
   const focusedItemId = lines[focusedRowIdx]?.itemId ?? '';
   const recentPurchaseQ = useQuery({
@@ -329,6 +331,11 @@ export function PurchasesPage() {
             <option value="ALL">All</option>
             <option value="OUTSTANDING">Outstanding</option>
             <option value="PAID">Paid</option>
+          </Select>
+          <Select label="Mode" value={creditCash} onChange={(e) => setCreditCash(e.target.value as 'ALL' | 'CASH' | 'CREDIT')}>
+            <option value="ALL">All (Cash &amp; Credit)</option>
+            <option value="CASH">Cash</option>
+            <option value="CREDIT">Credit</option>
           </Select>
           <Input label="From Date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           <Input label="To Date" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
