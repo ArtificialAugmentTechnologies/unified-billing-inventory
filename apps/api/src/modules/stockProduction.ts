@@ -152,11 +152,33 @@ export function stockProductionRoutes(): Router {
         take: 100,
         include: { finishedItem: { include: { unit: true } }, inputs: { include: { rawItem: { include: { unit: true } } } } },
       });
+
+      const zeroCostRawIds = [...new Set(
+        rows.flatMap((p) => p.inputs.filter((i) => Number(i.rawItem.purchaseRate) <= 0).map((i) => i.rawItemId)),
+      )];
+      const fallbackRateMap = new Map<string, Decimal>();
+      if (zeroCostRawIds.length) {
+        const latestPurLines = await req.db!.billLine.findMany({
+          where: {
+            itemId: { in: zeroCostRawIds },
+            bill: { status: 'ACTIVE', docType: { in: ['PURCHASE', 'INWARD'] } },
+          },
+          orderBy: [{ bill: { date: 'desc' } }, { bill: { seriesNumber: 'desc' } }],
+          select: { itemId: true, rate: true },
+        });
+        for (const l of latestPurLines) {
+          if (!fallbackRateMap.has(l.itemId)) fallbackRateMap.set(l.itemId, new Decimal(l.rate));
+        }
+      }
+
       res.json({
         items: rows.map((p) => {
           let totalCost = new Decimal(0);
           const inputs = p.inputs.map((i) => {
-            const unitCost = new Decimal(i.rawItem.purchaseRate);
+            const baseRate = new Decimal(i.rawItem.purchaseRate);
+            const unitCost = baseRate.gt(0)
+              ? baseRate
+              : fallbackRateMap.get(i.rawItemId) ?? new Decimal(0);
             const lineCost = new Decimal(i.qtyConsumed).times(unitCost);
             totalCost = totalCost.plus(lineCost);
             return {
@@ -240,10 +262,89 @@ export function stockProductionRoutes(): Router {
           where: { id: { in: [b.finishedItemId, ...b.inputs.map((i) => i.rawItemId)] } },
           data: { hasTransactions: true },
         });
+        if (b.saleRate !== undefined && new Decimal(b.saleRate).gt(0)) {
+          await tx.item.update({ where: { id: b.finishedItemId }, data: { saleRate: b.saleRate } });
+        }
+        for (const inp of b.inputs) {
+          if (inp.rate !== undefined && new Decimal(inp.rate).gt(0)) {
+            await tx.item.update({ where: { id: inp.rawItemId }, data: { purchaseRate: inp.rate } });
+          }
+        }
         await writeAudit(tx, { entity: 'Production', entityId: prod.id, action: 'CREATE', staffName: req.staffName, after: prod });
         return prod;
       });
       res.status(201).json(created);
+    },
+  });
+
+  mount(r, '/production', {
+    method: 'put', path: '/:id', tag: 'Production', summary: 'Edit production entry (reverses & re-posts stock atomically)',
+    params: idParamSchema, body: productionInputSchema,
+    handler: async (req, res) => {
+      const id = req.params.id as string;
+      const b = req.body as z.infer<typeof productionInputSchema>;
+      const fy = await financialYearForDate(req.db!, b.date);
+      if (!fy) throw badRequest(`No financial year covers ${b.date}`);
+      const d = new Date(`${b.date}T00:00:00Z`);
+
+      const updated = await req.db!.$transaction(async (tx) => {
+        const before = await tx.production.findUnique({ where: { id }, include: { inputs: true } });
+        if (!before) throw notFound('Production entry not found');
+
+        await tx.stockMovement.deleteMany({ where: { sourceId: id, sourceType: { in: ['PRODUCTION_IN', 'PRODUCTION_OUT'] } } });
+        await tx.productionInput.deleteMany({ where: { productionId: id } });
+
+        const prod = await tx.production.update({
+          where: { id },
+          data: {
+            date: d,
+            financialYearId: fy.id,
+            finishedItemId: b.finishedItemId,
+            qtyProduced: b.qtyProduced,
+            note: b.note ?? null,
+            inputs: { create: b.inputs.map((i) => ({ rawItemId: i.rawItemId, qtyConsumed: i.qtyConsumed })) },
+          },
+          include: { finishedItem: true, inputs: true },
+        });
+
+        await tx.stockMovement.create({
+          data: {
+            itemId: b.finishedItemId,
+            date: d,
+            financialYearId: fy.id,
+            qty: b.qtyProduced,
+            sourceType: 'PRODUCTION_IN',
+            sourceId: prod.id,
+            note: `Production ${prod.prodNumber}`,
+          },
+        });
+        await tx.stockMovement.createMany({
+          data: b.inputs.map((i) => ({
+            itemId: i.rawItemId,
+            date: d,
+            financialYearId: fy.id,
+            qty: new Decimal(i.qtyConsumed).negated().toFixed(3),
+            sourceType: 'PRODUCTION_OUT',
+            sourceId: prod.id,
+            note: `Consumed in ${prod.prodNumber}`,
+          })),
+        });
+        await tx.item.updateMany({
+          where: { id: { in: [b.finishedItemId, ...b.inputs.map((i) => i.rawItemId)] } },
+          data: { hasTransactions: true },
+        });
+        if (b.saleRate !== undefined && new Decimal(b.saleRate).gt(0)) {
+          await tx.item.update({ where: { id: b.finishedItemId }, data: { saleRate: b.saleRate } });
+        }
+        for (const inp of b.inputs) {
+          if (inp.rate !== undefined && new Decimal(inp.rate).gt(0)) {
+            await tx.item.update({ where: { id: inp.rawItemId }, data: { purchaseRate: inp.rate } });
+          }
+        }
+        await writeAudit(tx, { entity: 'Production', entityId: prod.id, action: 'UPDATE', staffName: req.staffName, before, after: prod });
+        return prod;
+      });
+      res.json(updated);
     },
   });
 

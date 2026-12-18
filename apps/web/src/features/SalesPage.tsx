@@ -684,7 +684,8 @@ function SalesEntry({
   function selectItem(idx: number, itemId: string) {
     const it = items.find((x) => x.id === itemId);
     if (!it) return;
-    const autoRate = lastRates[it.id]?.rate ?? it.saleRate;
+    const lr = lastRates[it.id]?.rate;
+    const autoRate = lr && Number(lr) > 0 ? lr : it.saleRate;
     setLines((prev) =>
       prev.map((row, i) =>
         i === idx
@@ -1243,7 +1244,12 @@ function SalesEntry({
                         type="text"
                         value={line.code}
                         placeholder="CODE"
-                        onChange={(e) => updateLine(idx, { code: e.target.value.toUpperCase() })}
+                        onChange={(e) => {
+                          const v = e.target.value.toUpperCase();
+                          const match = items.find((x) => x.isActive && x.code.toUpperCase() === v);
+                          if (match) selectItem(idx, match.id);
+                          else updateLine(idx, { code: v });
+                        }}
                         onKeyDown={(e) => handleGridKey(e, idx, 'code')}
                         className="h-7 w-full rounded border border-border bg-surface px-1.5 font-mono text-xs uppercase outline-none focus:border-accent"
                       />

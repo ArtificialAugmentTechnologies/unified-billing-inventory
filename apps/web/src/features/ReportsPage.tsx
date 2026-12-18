@@ -112,10 +112,13 @@ export function ReportsPage() {
         </div>
       </Card>
 
-      <Card title={currentLabel}>
-        <div className="overflow-x-auto">
+      <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+        <div className="border-b border-border px-4 py-2.5 text-sm font-semibold text-ink">
+          {currentLabel}
+        </div>
+        <div className="h-[calc(100dvh-320px)] min-h-[240px] overflow-x-auto overflow-y-auto">
           <table className="w-full border-collapse text-xs">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-zebra shadow-sm">
               <tr className="border-b border-border bg-zebra text-left text-muted">
                 {visibleCols.map((k) => (
                   <th key={k} className="px-2.5 py-2 capitalize">
@@ -198,7 +201,7 @@ export function ReportsPage() {
           }
 
           return (
-            <div className="mt-3 grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+            <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
               <div className="px-4 py-2.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net ({rows.length} rows)</div>
                 <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalNet.toFixed(2))}</div>
@@ -222,7 +225,7 @@ export function ReportsPage() {
             </div>
           );
         })()}
-      </Card>
+      </div>
     </div>
   );
 }

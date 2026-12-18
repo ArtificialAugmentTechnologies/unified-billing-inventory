@@ -277,9 +277,13 @@ export function ProductionPage() {
   const company = me?.selectedCompany ?? 'ANGALAMMAN';
 
   const [items, setItems] = React.useState<ItemDto[]>([]);
+  const [editingProdId, setEditingProdId] = React.useState<string | null>(null);
+  const [editingProdNo, setEditingProdNo] = React.useState<string>('');
+  const [prodDate, setProdDate] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [finishedId, setFinishedId] = React.useState('');
   const [qtyProduced, setQtyProduced] = React.useState('1');
-  const [inputs, setInputs] = React.useState([{ rawItemId: '', qtyConsumed: '1' }]);
+  const [saleRate, setSaleRate] = React.useState('0.00');
+  const [inputs, setInputs] = React.useState([{ rawItemId: '', qtyConsumed: '1', rate: '0.00' }]);
   const [note, setNote] = React.useState('');
   const [open, setOpen] = React.useState(false);
   const [selectedProd, setSelectedProd] = React.useState<ProductionDto | null>(null);
@@ -293,29 +297,76 @@ export function ProductionPage() {
     void getCachedItems(company).then(setItems);
   }, [company]);
 
+  function openNewProd() {
+    setEditingProdId(null);
+    setEditingProdNo('');
+    setProdDate(new Date().toISOString().slice(0, 10));
+    setFinishedId('');
+    setQtyProduced('1');
+    setSaleRate('0.00');
+    setInputs([{ rawItemId: '', qtyConsumed: '1', rate: '0.00' }]);
+    setNote('');
+    setOpen(true);
+  }
+
+  function openEditProd(p: ProductionDto) {
+    setSelectedProd(null);
+    setEditingProdId(p.id);
+    setEditingProdNo(p.prodNumber);
+    setProdDate(p.date);
+    setFinishedId(p.finishedItemId);
+    setQtyProduced(p.qtyProduced);
+    setSaleRate(p.saleRate);
+    setInputs(
+      p.inputs.length
+        ? p.inputs.map((i) => ({ rawItemId: i.rawItemId, qtyConsumed: i.qtyConsumed, rate: i.unitCost }))
+        : [{ rawItemId: '', qtyConsumed: '1', rate: '0.00' }],
+    );
+    setNote(p.note ?? '');
+    setOpen(true);
+  }
+
   async function loadBom(itemId: string, qty: string) {
     if (!itemId) return;
     const bom = await apiFetch<{ items: { rawItemId: string; qtyPerUnit: string }[] }>(`/items/${itemId}/bom`);
     if (bom.items.length) {
       const q = new Decimal(qty || '1');
-      setInputs(bom.items.map((b) => ({ rawItemId: b.rawItemId, qtyConsumed: q.times(b.qtyPerUnit).toFixed(3) })));
+      setInputs(
+        bom.items.map((b) => {
+          const rawItem = items.find((x) => x.id === b.rawItemId);
+          return {
+            rawItemId: b.rawItemId,
+            qtyConsumed: q.times(b.qtyPerUnit).toFixed(3),
+            rate: rawItem?.purchaseRate ?? '0.00',
+          };
+        }),
+      );
     }
   }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    await apiFetch('/production', {
-      method: 'POST',
-      body: JSON.stringify({
-        date: new Date().toISOString().slice(0, 10),
-        finishedItemId: finishedId,
-        qtyProduced,
-        note: note || undefined,
-        inputs: inputs.filter((i) => i.rawItemId),
-      }),
-    });
+    const payload = {
+      date: prodDate,
+      finishedItemId: finishedId,
+      qtyProduced,
+      saleRate,
+      note: note || undefined,
+      inputs: inputs.filter((i) => i.rawItemId).map((i) => ({
+        rawItemId: i.rawItemId,
+        qtyConsumed: i.qtyConsumed,
+        rate: i.rate,
+      })),
+    };
+    if (editingProdId) {
+      await apiFetch(`/production/${editingProdId}`, { method: 'PUT', body: JSON.stringify(payload) });
+    } else {
+      await apiFetch('/production', { method: 'POST', body: JSON.stringify(payload) });
+    }
     setOpen(false);
     await qc.invalidateQueries({ queryKey: ['production'] });
+    await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+    await qc.invalidateQueries({ queryKey: ['items'] });
   }
 
   return (
@@ -325,7 +376,7 @@ export function ProductionPage() {
           <h1 className="text-xl font-bold text-ink">Production Entry</h1>
           <p className="text-xs text-muted">Select finished goods produced &amp; raw materials consumed (FR-G1, FR-G2)</p>
         </div>
-        <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> New Production</Button>
+        <Button onClick={openNewProd}><Plus className="h-4 w-4" /> New Production</Button>
       </div>
 
       <Card>
@@ -338,6 +389,7 @@ export function ProductionPage() {
               <th className="px-3 py-2 text-right">Qty Produced</th>
               <th className="px-3 py-2 text-right">Material Cost</th>
               <th className="px-3 py-2 text-right">Unit Cost</th>
+              <th className="px-3 py-2 text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -353,10 +405,13 @@ export function ProductionPage() {
                 <td className="px-3 py-2 text-right tabular-nums font-semibold">{p.qtyProduced} {p.unit}</td>
                 <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(p.totalMaterialCost)}</td>
                 <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(p.unitCostPrice)}</td>
+                <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                  <Button size="sm" variant="secondary" onClick={() => openEditProd(p)}>Edit</Button>
+                </td>
               </tr>
             ))}
             {!listQ.data?.items.length && (
-              <tr><td colSpan={6} className="px-3 py-6 text-center text-muted">No production entries yet.</td></tr>
+              <tr><td colSpan={7} className="px-3 py-6 text-center text-muted">No production entries yet.</td></tr>
             )}
           </tbody>
         </table>
@@ -426,51 +481,126 @@ export function ProductionPage() {
             {selectedProd.note && (
               <div className="rounded bg-zebra px-3 py-2 text-xs text-muted">Note: {selectedProd.note}</div>
             )}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="secondary" onClick={() => setSelectedProd(null)}>Close</Button>
+              <Button type="button" onClick={() => openEditProd(selectedProd)}>Edit Production</Button>
+            </div>
           </div>
         )}
       </Modal>
 
-      <Modal open={open} wide title="Record Production" onClose={() => setOpen(false)}>
+      <Modal open={open} wide title={editingProdId ? `Edit Production — ${editingProdNo}` : 'Record Production'} onClose={() => setOpen(false)}>
         <form onSubmit={save} className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Select
-              label="Finished Item"
-              value={finishedId}
-              onChange={(e) => {
-                setFinishedId(e.target.value);
-                void loadBom(e.target.value, qtyProduced);
-              }}
-              required
-            >
-              <option value="">— Select Finished Item —</option>
-              {items.filter((i) => i.itemType === 'FINISHED').map((i) => <option key={i.id} value={i.id}>{i.code} — {i.name}</option>)}
-            </Select>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div className="sm:col-span-2">
+              <Select
+                label="Finished Item"
+                value={finishedId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const it = items.find((x) => x.id === id);
+                  setFinishedId(id);
+                  if (it) setSaleRate(it.saleRate);
+                  void loadBom(id, qtyProduced);
+                }}
+                required
+              >
+                <option value="">— Select Finished Item —</option>
+                {items.filter((i) => i.itemType === 'FINISHED').map((i) => <option key={i.id} value={i.id}>{i.code} — {i.name}</option>)}
+              </Select>
+            </div>
             <Input label="Qty Produced" value={qtyProduced} onChange={(e) => setQtyProduced(e.target.value)} required />
+            <Input label="Sale Price (₹)" type="number" step="0.01" value={saleRate} onChange={(e) => setSaleRate(e.target.value)} required />
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-muted">Raw Materials Consumed</div>
-            {inputs.map((inp, idx) => (
-              <div key={idx} className="flex gap-2">
-                <select
-                  value={inp.rawItemId}
-                  onChange={(e) => setInputs((p) => p.map((r, i) => (i === idx ? { ...r, rawItemId: e.target.value } : r)))}
-                  className="flex-1 rounded border border-border px-2 py-1.5 text-xs"
-                >
-                  <option value="">— Raw Material —</option>
-                  {items.map((i) => <option key={i.id} value={i.id}>{i.code} — {i.name}</option>)}
-                </select>
-                <Input value={inp.qtyConsumed} onChange={(e) => setInputs((p) => p.map((r, i) => (i === idx ? { ...r, qtyConsumed: e.target.value } : r)))} className="w-28" />
-              </div>
-            ))}
-            <Button type="button" size="sm" variant="secondary" onClick={() => setInputs((p) => [...p, { rawItemId: '', qtyConsumed: '1' }])}>
+            <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-muted">
+              <span className="col-span-5">Raw Material</span>
+              <span className="col-span-2 text-right">Qty Used</span>
+              <span className="col-span-2 text-right">Cost / Unit (₹)</span>
+              <span className="col-span-2 text-right">Line Cost</span>
+              <span className="col-span-1"></span>
+            </div>
+            {inputs.map((inp, idx) => {
+              const lineCost = new Decimal(inp.qtyConsumed || 0).times(inp.rate || 0);
+              return (
+                <div key={idx} className="grid grid-cols-12 items-center gap-2">
+                  <select
+                    value={inp.rawItemId}
+                    onChange={(e) => {
+                      const raw = items.find((x) => x.id === e.target.value);
+                      setInputs((p) =>
+                        p.map((r, i) =>
+                          i === idx ? { ...r, rawItemId: e.target.value, rate: raw?.purchaseRate ?? r.rate } : r,
+                        ),
+                      );
+                    }}
+                    className="col-span-5 rounded border border-border px-2 py-1.5 text-xs"
+                  >
+                    <option value="">— Raw Material —</option>
+                    {items.map((i) => <option key={i.id} value={i.id}>{i.code} — {i.name}</option>)}
+                  </select>
+                  <input
+                    type="number"
+                    step="0.001"
+                    value={inp.qtyConsumed}
+                    onChange={(e) => setInputs((p) => p.map((r, i) => (i === idx ? { ...r, qtyConsumed: e.target.value } : r)))}
+                    className="col-span-2 rounded border border-border px-2 py-1.5 text-right text-xs tabular-nums"
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={inp.rate}
+                    onChange={(e) => setInputs((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
+                    className="col-span-2 rounded border border-border px-2 py-1.5 text-right text-xs tabular-nums"
+                  />
+                  <div className="col-span-2 text-right text-xs font-semibold tabular-nums">
+                    ₹ {formatINR(lineCost.toFixed(2))}
+                  </div>
+                  <div className="col-span-1 text-center">
+                    {inputs.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setInputs((p) => p.filter((_, i) => i !== idx))}
+                        className="text-xs font-bold text-danger cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            <Button type="button" size="sm" variant="secondary" onClick={() => setInputs((p) => [...p, { rawItemId: '', qtyConsumed: '1', rate: '0.00' }])}>
               + Add Raw Material
             </Button>
           </div>
-          <Input label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
+
+          {(() => {
+            const totalMatCost = inputs.reduce(
+              (s, inp) => s.plus(new Decimal(inp.qtyConsumed || 0).times(inp.rate || 0)),
+              new Decimal(0),
+            );
+            const qProd = new Decimal(qtyProduced || 0);
+            const unitCost = qProd.gt(0) ? totalMatCost.div(qProd) : new Decimal(0);
+            return (
+              <div className="flex flex-wrap justify-between gap-4 rounded-lg bg-zebra px-3 py-2 text-xs tabular-nums">
+                <span>Total Raw Material Cost: <b>₹ {formatINR(totalMatCost.toFixed(2))}</b></span>
+                <span>Cost Price / Unit: <b className="text-primary">₹ {formatINR(unitCost.toFixed(2))}</b></span>
+                <span>Sale Price / Unit: <b className="text-success">₹ {formatINR(saleRate || '0')}</b></span>
+              </div>
+            );
+          })()}
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Input label="Date" type="date" value={prodDate} onChange={(e) => setProdDate(e.target.value)} required />
+            <div className="sm:col-span-2">
+              <Input label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
+            </div>
+          </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Production</Button>
+            <Button type="submit">{editingProdId ? 'Update Production' : 'Save Production'}</Button>
           </div>
         </form>
       </Modal>

@@ -248,8 +248,18 @@ export const productionInputSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   finishedItemId: z.string().uuid(),
   qtyProduced: qtyString,
+  saleRate: moneyString.optional(),
   note: optionalText(200),
-  inputs: z.array(z.object({ rawItemId: z.string().uuid(), qtyConsumed: qtyString })).min(1).max(50),
+  inputs: z
+    .array(
+      z.object({
+        rawItemId: z.string().uuid(),
+        qtyConsumed: qtyString,
+        rate: moneyString.optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
 });
 
 // ---------- Vouchers ----------
