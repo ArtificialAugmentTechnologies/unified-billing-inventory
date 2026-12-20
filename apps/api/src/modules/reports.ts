@@ -31,8 +31,14 @@ export function reportRoutes(): Router {
   // ---- Dashboard Tiles & Analytics (FR-B1..B4) ----
   mount(r, '/dashboard', {
     method: 'get', path: '/tiles', tag: 'Dashboard', summary: 'Live dashboard KPIs, charts, stock overview, top customers',
+    query: z.object({
+      period: z.enum(['7d', 'week', 'month', 'year']).default('7d'),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    }),
     handler: async (req, res) => {
       const db = req.db!;
+      const q = validatedQuery<{ period: '7d' | 'week' | 'month' | 'year'; from?: string; to?: string }>(req);
       const [salesBills, purchBills, vouchers, items, sums] = await Promise.all([
         db.bill.findMany({
           where: { docType: { in: SALES_TAX_DOCS }, status: 'ACTIVE' },
@@ -45,7 +51,10 @@ export function reportRoutes(): Router {
           orderBy: { date: 'desc' },
         }),
         db.voucher.findMany({ where: { status: 'ACTIVE' } }),
-        db.item.findMany({ where: { isActive: true }, select: { id: true, minStock: true, costRate: true, purchaseRate: true } }),
+        db.item.findMany({
+          where: { isActive: true },
+          select: { id: true, code: true, name: true, minStock: true, costRate: true, purchaseRate: true, unit: { select: { code: true } } },
+        }),
         db.stockMovement.groupBy({ by: ['itemId'], _sum: { qty: true } }),
       ]);
 
@@ -71,23 +80,75 @@ export function reportRoutes(): Router {
       let inStock = 0;
       let lowStock = 0;
       let outOfStock = 0;
+      const stockItems: {
+        inStock: { id: string; code: string; name: string; unit: string; qty: string; minStock: string }[];
+        lowStock: { id: string; code: string; name: string; unit: string; qty: string; minStock: string }[];
+        outOfStock: { id: string; code: string; name: string; unit: string; qty: string; minStock: string }[];
+      } = { inStock: [], lowStock: [], outOfStock: [] };
+
       for (const it of items) {
-        const q = sumMap.get(it.id) ?? new Decimal(0);
+        const qQty = sumMap.get(it.id) ?? new Decimal(0);
         const rate = it.costRate.gt(0) ? it.costRate : it.purchaseRate;
-        if (q.gt(0)) inventoryValue = inventoryValue.plus(q.times(rate));
-        if (q.lte(0)) outOfStock++;
-        else if (q.lte(it.minStock)) lowStock++;
-        else inStock++;
+        if (qQty.gt(0)) inventoryValue = inventoryValue.plus(qQty.times(rate));
+        const rowItem = {
+          id: it.id,
+          code: it.code,
+          name: it.name,
+          unit: it.unit.code,
+          qty: String(Math.round(Number(qQty))),
+          minStock: String(Math.round(Number(it.minStock))),
+        };
+        if (qQty.lte(0)) {
+          outOfStock++;
+          stockItems.outOfStock.push(rowItem);
+        } else if (qQty.lte(it.minStock)) {
+          lowStock++;
+          stockItems.lowStock.push(rowItem);
+        } else {
+          inStock++;
+          stockItems.inStock.push(rowItem);
+        }
       }
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const now = new Date();
+      const todayStr = now.toISOString().slice(0, 10);
       const todayCount =
         salesBills.filter((b) => b.date.toISOString().slice(0, 10) === todayStr).length +
         purchBills.filter((b) => b.date.toISOString().slice(0, 10) === todayStr).length;
 
+      let startStr = q.from;
+      let endStr = q.to;
+      if (!startStr || !endStr) {
+        endStr = todayStr;
+        if (q.period === '7d') {
+          startStr = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
+        } else if (q.period === 'week') {
+          const day = now.getUTCDay();
+          const diffToMon = day === 0 ? 6 : day - 1;
+          startStr = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - diffToMon)).toISOString().slice(0, 10);
+        } else if (q.period === 'month') {
+          startStr = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
+        } else {
+          const fyStartYear = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+          startStr = `${fyStartYear}-04-01`;
+          endStr = `${fyStartYear + 1}-03-31`;
+        }
+      }
+
+      const inRange = (d: Date) => {
+        const s = d.toISOString().slice(0, 10);
+        return s >= startStr! && s <= endStr!;
+      };
+      const periodSalesBills = salesBills.filter((b) => inRange(b.date));
+      const periodPurchBills = purchBills.filter((b) => inRange(b.date));
+      const periodSales = periodSalesBills.reduce((s, b) => s.plus(b.total), new Decimal(0));
+      const periodPurchases = periodPurchBills.reduce((s, b) => s.plus(b.total), new Decimal(0));
+      const periodCashSales = periodSalesBills.filter((b) => b.creditCash === 'CASH').reduce((s, b) => s.plus(b.total), new Decimal(0));
+      const periodCreditSales = periodSalesBills.filter((b) => b.creditCash !== 'CASH').reduce((s, b) => s.plus(b.total), new Decimal(0));
+
       // Top 5 customers
       const custMap = new Map<string, { name: string; total: Decimal }>();
-      for (const b of salesBills) {
+      for (const b of periodSalesBills) {
         const cur = custMap.get(b.partyId) ?? { name: b.party.name, total: new Decimal(0) };
         cur.total = cur.total.plus(b.total);
         custMap.set(b.partyId, cur);
@@ -111,19 +172,58 @@ export function reportRoutes(): Router {
           status: new Decimal(b.received).gte(b.total) ? 'Paid' : 'Credit',
         }));
 
-      // 7-day sales vs purchase series
       const series: { label: string; sales: number; purchases: number }[] = [];
-      for (let i = 6; i >= 0; i--) {
-        const dt = new Date(Date.now() - i * 86_400_000);
-        const key = dt.toISOString().slice(0, 10);
-        const sSum = salesBills.filter((b) => b.date.toISOString().slice(0, 10) === key).reduce((a, b) => a.plus(b.total), new Decimal(0));
-        const pSum = purchBills.filter((b) => b.date.toISOString().slice(0, 10) === key).reduce((a, b) => a.plus(b.total), new Decimal(0));
-        series.push({ label: key.slice(5), sales: Number(sSum.toFixed(2)), purchases: Number(pSum.toFixed(2)) });
+      if (q.period === 'year' && !q.from && !q.to) {
+        const fyStartYear = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+        const months = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
+        for (let idx = 0; idx < 12; idx++) {
+          const m = (3 + idx) % 12;
+          const y = m >= 3 ? fyStartYear : fyStartYear + 1;
+          const ym = `${y}-${String(m + 1).padStart(2, '0')}`;
+          const sSum = periodSalesBills.filter((b) => b.date.toISOString().slice(0, 7) === ym).reduce((a, b) => a.plus(b.total), new Decimal(0));
+          const pSum = periodPurchBills.filter((b) => b.date.toISOString().slice(0, 7) === ym).reduce((a, b) => a.plus(b.total), new Decimal(0));
+          series.push({ label: months[idx]!, sales: Number(sSum.toFixed(2)), purchases: Number(pSum.toFixed(2)) });
+        }
+      } else if (q.period === 'month' && !q.from && !q.to) {
+        const ym = now.toISOString().slice(0, 7);
+        const buckets = [
+          { label: 'Wk 1', min: 1, max: 7 },
+          { label: 'Wk 2', min: 8, max: 14 },
+          { label: 'Wk 3', min: 15, max: 21 },
+          { label: 'Wk 4', min: 22, max: 28 },
+          { label: 'Wk 5', min: 29, max: 31 },
+        ];
+        for (const wk of buckets) {
+          const inWk = (d: Date) => {
+            const iso = d.toISOString().slice(0, 10);
+            const day = Number(iso.slice(8, 10));
+            return iso.startsWith(ym) && day >= wk.min && day <= wk.max;
+          };
+          const sSum = periodSalesBills.filter((b) => inWk(b.date)).reduce((a, b) => a.plus(b.total), new Decimal(0));
+          const pSum = periodPurchBills.filter((b) => inWk(b.date)).reduce((a, b) => a.plus(b.total), new Decimal(0));
+          series.push({ label: wk.label, sales: Number(sSum.toFixed(2)), purchases: Number(pSum.toFixed(2)) });
+        }
+      } else {
+        const startDt = new Date(`${startStr}T00:00:00Z`);
+        const endDt = new Date(`${endStr}T00:00:00Z`);
+        const daysCount = Math.min(31, Math.max(1, Math.round((endDt.getTime() - startDt.getTime()) / 86_400_000) + 1));
+        for (let i = 0; i < daysCount; i++) {
+          const dt = new Date(startDt.getTime() + i * 86_400_000);
+          const key = dt.toISOString().slice(0, 10);
+          const sSum = periodSalesBills.filter((b) => b.date.toISOString().slice(0, 10) === key).reduce((a, b) => a.plus(b.total), new Decimal(0));
+          const pSum = periodPurchBills.filter((b) => b.date.toISOString().slice(0, 10) === key).reduce((a, b) => a.plus(b.total), new Decimal(0));
+          series.push({ label: key.slice(5), sales: Number(sSum.toFixed(2)), purchases: Number(pSum.toFixed(2)) });
+        }
       }
 
       res.json({
         totalSales: totalSales.toFixed(2),
         totalPurchases: totalPurchases.toFixed(2),
+        periodSales: periodSales.toFixed(2),
+        periodPurchases: periodPurchases.toFixed(2),
+        periodCashSales: periodCashSales.toFixed(2),
+        periodCreditSales: periodCreditSales.toFixed(2),
+        periodTxCount: periodSalesBills.length + periodPurchBills.length,
         receipts: receipts.toFixed(2),
         expenses: expenses.toFixed(2),
         receivables: receivables.toFixed(2),
@@ -131,6 +231,7 @@ export function reportRoutes(): Router {
         inventoryValue: inventoryValue.toFixed(2),
         todayTransactions: todayCount,
         stockOverview: { inStock, lowStock, outOfStock, total: items.length },
+        stockItems,
         topCustomers,
         recentTransactions: recent,
         chart: series,

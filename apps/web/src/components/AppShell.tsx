@@ -22,9 +22,9 @@ import {
   Users,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { syncItemsCache, syncLedgersCache } from '../lib/cache';
+import { getCachedItems, getCachedLedgers, syncItemsCache, syncLedgersCache } from '../lib/cache';
 import { setUiLanguage } from '../i18n';
-import type { CompanyProfileDto, MeDto } from '../lib/types';
+import type { CompanyProfileDto, ItemDto, LedgerDto, MeDto } from '../lib/types';
 import { Button, ConnectionBadge, Input, Modal } from './ui';
 
 const sideLinkCls = ({ isActive }: { isActive: boolean }) =>
@@ -40,6 +40,10 @@ export function AppShell({ me }: { me: MeDto }) {
   const qc = useQueryClient();
   const [pwOpen, setPwOpen] = React.useState(false);
   const [quickSearch, setQuickSearch] = React.useState('');
+  const [searchFocused, setSearchFocused] = React.useState(false);
+  const [cachedItems, setCachedItems] = React.useState<ItemDto[]>([]);
+  const [cachedLedgers, setCachedLedgers] = React.useState<LedgerDto[]>([]);
+  const searchContainerRef = React.useRef<HTMLDivElement>(null);
 
   const companyQuery = useQuery({
     queryKey: ['company', me.selectedCompany],
@@ -68,9 +72,22 @@ export function AppShell({ me }: { me: MeDto }) {
 
   React.useEffect(() => {
     if (!me.selectedCompany) return;
-    void syncItemsCache(me.selectedCompany);
-    void syncLedgersCache(me.selectedCompany);
+    const co = me.selectedCompany;
+    void getCachedItems(co).then(setCachedItems);
+    void getCachedLedgers(co).then(setCachedLedgers);
+    void syncItemsCache(co).then(setCachedItems);
+    void syncLedgersCache(co).then(setCachedLedgers);
   }, [me.selectedCompany]);
+
+  React.useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    window.addEventListener('mousedown', onMouseDown);
+    return () => window.removeEventListener('mousedown', onMouseDown);
+  }, []);
 
   // Ctrl+K focuses global search
   const searchRef = React.useRef<HTMLInputElement>(null);
@@ -93,12 +110,70 @@ export function AppShell({ me }: { me: MeDto }) {
     nav('/login', { replace: true });
   }
 
+  const searchResults = React.useMemo(() => {
+    const needle = quickSearch.trim().toLowerCase();
+    if (!needle) return { items: [] as ItemDto[], ledgers: [] as LedgerDto[] };
+    const matchedItems = cachedItems
+      .filter(
+        (it) =>
+          it.code.toLowerCase().includes(needle) ||
+          it.name.toLowerCase().includes(needle) ||
+          (it.printName ?? '').toLowerCase().includes(needle) ||
+          it.hsn.toLowerCase().includes(needle),
+      )
+      .sort((a, b) => {
+        const aExact = a.code.toLowerCase() === needle ? 0 : a.code.toLowerCase().startsWith(needle) ? 1 : 2;
+        const bExact = b.code.toLowerCase() === needle ? 0 : b.code.toLowerCase().startsWith(needle) ? 1 : 2;
+        return aExact - bExact;
+      })
+      .slice(0, 6);
+    const matchedLedgers = cachedLedgers
+      .filter(
+        (l) =>
+          l.name.toLowerCase().includes(needle) ||
+          (l.city ?? '').toLowerCase().includes(needle) ||
+          (l.gstin ?? '').toLowerCase().includes(needle) ||
+          (l.mobile ?? '').toLowerCase().includes(needle),
+      )
+      .slice(0, 6);
+    return { items: matchedItems, ledgers: matchedLedgers };
+  }, [quickSearch, cachedItems, cachedLedgers]);
+
+  function openSearchItem(it: ItemDto) {
+    nav(`/items?q=${encodeURIComponent(it.code)}&open=${encodeURIComponent(it.id)}`);
+    setQuickSearch('');
+    setSearchFocused(false);
+  }
+
+  function openSearchLedger(l: LedgerDto) {
+    nav(`/ledgers/${l.id}`);
+    setQuickSearch('');
+    setSearchFocused(false);
+  }
+
   function handleQuickSearch(e: React.FormEvent) {
     e.preventDefault();
     const v = quickSearch.trim();
     if (!v) return;
+    const needle = v.toLowerCase();
+    const exactItem = searchResults.items.find((it) => it.code.toLowerCase() === needle);
+    if (exactItem) {
+      openSearchItem(exactItem);
+      return;
+    }
+    const firstLedger = searchResults.ledgers[0];
+    const firstItem = searchResults.items[0];
+    if (firstLedger && !firstItem) {
+      openSearchLedger(firstLedger);
+      return;
+    }
+    if (firstItem) {
+      openSearchItem(firstItem);
+      return;
+    }
     nav(`/items?q=${encodeURIComponent(v)}`);
     setQuickSearch('');
+    setSearchFocused(false);
   }
 
   return (
@@ -198,15 +273,86 @@ export function AppShell({ me }: { me: MeDto }) {
             </div>
 
             <form onSubmit={handleQuickSearch} className="hidden md:flex flex-1 max-w-md items-center">
-              <div className="relative w-full">
+              <div ref={searchContainerRef} className="relative w-full">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
                 <input
                   ref={searchRef}
                   value={quickSearch}
-                  onChange={(e) => setQuickSearch(e.target.value)}
-                  placeholder={t('app.searchPlaceholder')}
-                  className="w-full rounded-full border border-border bg-bg py-1.5 pl-8 pr-3 text-xs text-ink placeholder:text-muted"
+                  onFocus={() => setSearchFocused(true)}
+                  onChange={(e) => {
+                    setQuickSearch(e.target.value);
+                    setSearchFocused(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setSearchFocused(false);
+                      searchRef.current?.blur();
+                    }
+                  }}
+                  placeholder="Search item code, item name, or party/company... (Ctrl + K)"
+                  className="w-full rounded-full border border-border bg-bg py-1.5 pl-8 pr-3 text-xs text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent"
                 />
+                {searchFocused && quickSearch.trim().length > 0 && (
+                  <div className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-96 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
+                    {searchResults.items.length > 0 && (
+                      <div className="p-1.5">
+                        <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                          Items ({searchResults.items.length})
+                        </div>
+                        {searchResults.items.map((it) => (
+                          <button
+                            key={it.id}
+                            type="button"
+                            onClick={() => openSearchItem(it)}
+                            className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-zebra cursor-pointer"
+                          >
+                            <div className="min-w-0 flex items-center gap-2">
+                              <span className="shrink-0 rounded bg-zebra px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
+                                {it.code}
+                              </span>
+                              <span className="truncate font-medium text-ink">{it.name}</span>
+                            </div>
+                            <span className="shrink-0 tabular-nums text-[11px] font-semibold text-muted">
+                              ₹ {it.saleRate}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {searchResults.ledgers.length > 0 && (
+                      <div className="border-t border-border p-1.5">
+                        <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                          Parties / Companies ({searchResults.ledgers.length})
+                        </div>
+                        {searchResults.ledgers.map((l) => (
+                          <button
+                            key={l.id}
+                            type="button"
+                            onClick={() => openSearchLedger(l)}
+                            className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-zebra cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold text-ink">{l.name}</div>
+                              {(l.city || l.gstin) && (
+                                <div className="truncate text-[11px] text-muted">
+                                  {[l.city, l.gstin].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
+                            </div>
+                            <span className="shrink-0 rounded bg-zebra px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted">
+                              {l.category}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {searchResults.items.length === 0 && searchResults.ledgers.length === 0 && (
+                      <div className="px-3 py-4 text-center text-xs text-muted">
+                        No matching items or parties found for &ldquo;{quickSearch.trim()}&rdquo;
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </form>
 
@@ -269,7 +415,7 @@ export function AppShell({ me }: { me: MeDto }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-6">
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:px-6 md:pt-5 md:pb-4">
           <Outlet />
         </main>
       </div>

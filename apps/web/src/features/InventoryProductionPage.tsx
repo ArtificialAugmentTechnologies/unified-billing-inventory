@@ -202,9 +202,9 @@ export function InventoryPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zebra px-3 py-2 text-xs">
             <span>Code: <b className="font-mono">{itemLedgerQ.data?.item.code}</b></span>
             <span>Unit: <b>{itemLedgerQ.data?.item.unit}</b></span>
-            <span>Remaining Stock: <b className="text-sm text-primary tabular-nums">{itemLedgerQ.data?.currentStock} {itemLedgerQ.data?.item.unit}</b></span>
+            <span>Remaining Stock: <b className="text-sm text-primary tabular-nums">{Math.round(Number(itemLedgerQ.data?.currentStock ?? 0))} {itemLedgerQ.data?.item.unit}</b></span>
           </div>
-          <div className="max-h-80 overflow-y-auto rounded border border-border">
+          <div className="max-h-[60vh] overflow-y-auto rounded border border-border">
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-zebra text-left">
                 <tr className="border-b border-border">
@@ -222,10 +222,10 @@ export function InventoryPage() {
                     <td className="px-2 py-1.5 tabular-nums">{formatDate(m.date)}</td>
                     <td className="px-2 py-1.5"><Badge>{m.sourceType.replaceAll('_', ' ')}</Badge></td>
                     <td className={`px-2 py-1.5 text-right tabular-nums font-semibold ${Number(m.qty) < 0 ? 'text-danger' : 'text-success'}`}>
-                      {Number(m.qty) > 0 ? `+${m.qty}` : m.qty}
+                      {Math.round(Number(m.qty)) > 0 ? `+${Math.round(Number(m.qty))}` : Math.round(Number(m.qty))}
                     </td>
                     <td className="px-2 py-1.5 text-right tabular-nums">₹ {formatINR(m.rate)}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums font-semibold">{m.balance}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums font-semibold">{Math.round(Number(m.balance))}</td>
                     <td className="px-2 py-1.5 text-muted">{m.note ?? '—'}</td>
                   </tr>
                 ))}
@@ -369,11 +369,11 @@ export function ProductionPage() {
     setEditingProdNo(p.prodNumber);
     setProdDate(p.date);
     setFinishedId(p.finishedItemId);
-    setQtyProduced(p.qtyProduced);
+    setQtyProduced(String(Math.round(Number(p.qtyProduced))));
     setSaleRate(p.saleRate);
     setInputs(
       p.inputs.length
-        ? p.inputs.map((i) => ({ rawItemId: i.rawItemId, qtyConsumed: i.qtyConsumed, rate: i.unitCost }))
+        ? p.inputs.map((i) => ({ rawItemId: i.rawItemId, qtyConsumed: String(Math.round(Number(i.qtyConsumed))), rate: i.unitCost }))
         : [{ rawItemId: '', qtyConsumed: '1', rate: '0.00' }],
     );
     setNote(p.note ?? '');
@@ -390,7 +390,7 @@ export function ProductionPage() {
           const rawItem = items.find((x) => x.id === b.rawItemId);
           return {
             rawItemId: b.rawItemId,
-            qtyConsumed: q.times(b.qtyPerUnit).toFixed(3),
+            qtyConsumed: String(Math.max(1, Math.round(q.times(b.qtyPerUnit).toNumber()))),
             rate: rawItem?.purchaseRate ?? '0.00',
           };
         }),
@@ -456,7 +456,7 @@ export function ProductionPage() {
                 <td className="px-3 py-2 font-mono text-xs font-semibold text-accent-text">{p.prodNumber}</td>
                 <td className="px-3 py-2 text-xs tabular-nums">{formatDate(p.date)}</td>
                 <td className="px-3 py-2 font-medium">{p.finishedItemName}</td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold">{p.qtyProduced} {p.unit}</td>
+                <td className="px-3 py-2 text-right tabular-nums font-semibold">{Math.round(Number(p.qtyProduced))} {p.unit}</td>
                 <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(p.totalMaterialCost)}</td>
                 <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(p.unitCostPrice)}</td>
                 <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
@@ -485,7 +485,7 @@ export function ProductionPage() {
               </div>
               <div>
                 <div className="text-muted">Qty Produced</div>
-                <div className="font-bold text-ink tabular-nums">{selectedProd.qtyProduced} {selectedProd.unit}</div>
+                <div className="font-bold text-ink tabular-nums">{Math.round(Number(selectedProd.qtyProduced))} {selectedProd.unit}</div>
               </div>
             </div>
 
@@ -505,7 +505,7 @@ export function ProductionPage() {
                     <tr key={`${inp.rawItemId}-${idx}`} className="border-b border-border even:bg-zebra/40">
                       <td className="px-3 py-2 font-mono">{inp.rawItemCode}</td>
                       <td className="px-3 py-2 font-medium">{inp.rawItemName}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{inp.qtyConsumed} {inp.unit}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{Math.round(Number(inp.qtyConsumed))} {inp.unit}</td>
                       <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(inp.unitCost)}</td>
                       <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(inp.lineCost)}</td>
                     </tr>
@@ -563,7 +563,16 @@ export function ProductionPage() {
                 {items.filter((i) => i.itemType === 'FINISHED').map((i) => <option key={i.id} value={i.id}>{i.code} — {i.name}</option>)}
               </Select>
             </div>
-            <Input label="Qty Produced" value={qtyProduced} onChange={(e) => setQtyProduced(e.target.value)} required />
+            <Input
+              label="Qty Produced"
+              type="number"
+              step="1"
+              min="1"
+              inputMode="numeric"
+              value={qtyProduced}
+              onChange={(e) => setQtyProduced(e.target.value.replace(/\D/g, ''))}
+              required
+            />
             <Input label="Sale Price (₹)" type="number" step="0.01" value={saleRate} onChange={(e) => setSaleRate(e.target.value)} required />
           </div>
 
@@ -596,9 +605,15 @@ export function ProductionPage() {
                   </select>
                   <input
                     type="number"
-                    step="0.001"
+                    step="1"
+                    min="1"
+                    inputMode="numeric"
                     value={inp.qtyConsumed}
-                    onChange={(e) => setInputs((p) => p.map((r, i) => (i === idx ? { ...r, qtyConsumed: e.target.value } : r)))}
+                    onChange={(e) =>
+                      setInputs((p) =>
+                        p.map((r, i) => (i === idx ? { ...r, qtyConsumed: e.target.value.replace(/\D/g, '') } : r)),
+                      )
+                    }
                     className="col-span-2 rounded border border-border px-2 py-1.5 text-right text-xs tabular-nums"
                   />
                   <input

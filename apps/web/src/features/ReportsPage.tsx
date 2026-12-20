@@ -72,7 +72,7 @@ export function ReportsPage() {
   }
 
   return (
-    <div className="flex h-[calc(100dvh-105px)] flex-col gap-3 overflow-hidden">
+    <div className="flex h-[calc(100dvh-90px)] flex-col gap-3 overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-ink">Reports &amp; GST Summaries</h1>

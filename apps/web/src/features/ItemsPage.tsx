@@ -73,12 +73,27 @@ export function ItemsPage() {
   }, [refresh]);
 
   React.useEffect(() => {
+    const queryParam = sp.get('q');
+    const openId = sp.get('open');
+    if (queryParam !== null) {
+      setQ(queryParam);
+    }
+    if (openId && cached.length) {
+      const found = cached.find((x) => x.id === openId);
+      if (found) {
+        setEditing(found);
+        setModalOpen(true);
+        const next = new URLSearchParams(sp);
+        next.delete('open');
+        setSp(next, { replace: true });
+      }
+    }
     if (sp.get('new') === '1') {
       setEditing(null);
       setModalOpen(true);
       setSp({}, { replace: true });
     }
-  }, [sp, setSp]);
+  }, [sp, setSp, cached]);
 
   // Instant in-browser filter over ~2,500 cached items (< 5ms).
   const filtered = React.useMemo(() => {
@@ -302,8 +317,8 @@ function ItemModal({
   const [costRate, setCostRate] = React.useState(editing?.costRate ?? '0');
   const [saleRate, setSaleRate] = React.useState(editing?.saleRate ?? '0');
   const [mrp, setMrp] = React.useState(editing?.mrp ?? '0');
-  const [minStock, setMinStock] = React.useState(editing?.minStock ?? '0');
-  const [openingStock, setOpeningStock] = React.useState(editing?.openingStock ?? '0');
+  const [minStock, setMinStock] = React.useState(editing ? String(Math.round(Number(editing.minStock))) : '0');
+  const [openingStock, setOpeningStock] = React.useState(editing ? String(Math.round(Number(editing.openingStock))) : '0');
 
   React.useEffect(() => {
     if (!unitId && units[0]?.id) setUnitId(units[0].id);
@@ -381,7 +396,7 @@ function ItemModal({
           </Select>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-3">
           <Select label="Unit" value={unitId} onChange={(e) => setUnitId(e.target.value)} required>
             {units.map((u) => <option key={u.id} value={u.id}>{u.code} — {u.name}</option>)}
           </Select>
@@ -389,19 +404,38 @@ function ItemModal({
           <Select label="GST %" value={gstPercent} onChange={(e) => setGstPercent(e.target.value)}>
             {rates.filter((r) => r.isActive).map((r) => <option key={r.id} value={r.percent}>{r.label}</option>)}
           </Select>
-          <Input label="Packing" value={packing} onChange={(e) => setPacking(e.target.value)} />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-3">
           <Input label="Purchase Rate" value={purchaseRate} onChange={(e) => setPurchaseRate(e.target.value)} />
           <Input label="Cost Rate" value={costRate} onChange={(e) => setCostRate(e.target.value)} />
           <Input label="Sale Rate" value={saleRate} onChange={(e) => setSaleRate(e.target.value)} />
-          <Input label="MRP" value={mrp} onChange={(e) => setMrp(e.target.value)} />
-          <Input label="Min Stock" value={minStock} onChange={(e) => setMinStock(e.target.value)} />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Input label="Opening Stock (current FY)" value={openingStock} onChange={(e) => setOpeningStock(e.target.value)} />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Input label="MRP" value={mrp} onChange={(e) => setMrp(e.target.value)} />
+          <Input
+            label="Min Stock"
+            type="number"
+            step="1"
+            min="0"
+            inputMode="numeric"
+            value={minStock}
+            onChange={(e) => setMinStock(e.target.value.replace(/\D/g, ''))}
+          />
+          <Input
+            label="Opening Stock (current FY)"
+            type="number"
+            step="1"
+            min="0"
+            inputMode="numeric"
+            value={openingStock}
+            onChange={(e) => setOpeningStock(e.target.value.replace(/\D/g, ''))}
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Input label="Packing" value={packing} onChange={(e) => setPacking(e.target.value)} />
         </div>
 
         <div className="flex justify-end gap-2 pt-2">

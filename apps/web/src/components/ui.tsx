@@ -151,14 +151,14 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-navy/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-navy/50 p-4 lg:pl-60"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
         className={`max-h-[90vh] w-full overflow-y-auto rounded-lg border border-border bg-surface shadow-xl ${
-          wide ? 'max-w-3xl' : 'max-w-lg'
+          wide ? 'max-w-5xl' : 'max-w-lg'
         }`}
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">

@@ -98,8 +98,8 @@ export function PastBillsPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex h-[calc(100dvh-90px)] flex-col gap-3 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold text-ink">
             <Archive className="h-5 w-5 text-primary" /> Past Bills &amp; Financial Year Archive
@@ -111,7 +111,7 @@ export function PastBillsPage() {
       </div>
 
       {/* Financial Year Cards */}
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid shrink-0 gap-3 sm:grid-cols-3">
         {years.map((fy) => {
           const selected = fy.id === activeYearId;
           return (
@@ -156,8 +156,8 @@ export function PastBillsPage() {
       </div>
 
       {/* Bills Filter + Scrollable Table + Flush Summary */}
-      <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
-        <div className="flex flex-wrap items-end gap-3 p-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+        <div className="flex shrink-0 flex-wrap items-end gap-3 p-3">
           <div className="flex-1 min-w-48">
             <Input label="Search Bill No / Party" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. 386 or Murugan" />
           </div>
@@ -190,7 +190,7 @@ export function PastBillsPage() {
           )}
         </div>
 
-        <div className="h-[calc(100dvh-420px)] min-h-[240px] overflow-x-auto overflow-y-auto border-t border-border">
+        <div className="min-h-0 flex-1 overflow-auto border-t border-border">
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-zebra shadow-sm">
               <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
@@ -248,7 +248,7 @@ export function PastBillsPage() {
         </div>
 
         {total > 50 && (
-          <div className="flex items-center justify-between border-t border-border bg-surface px-4 py-1.5 text-xs text-muted">
+          <div className="flex shrink-0 items-center justify-between border-t border-border bg-surface px-4 py-1.5 text-xs text-muted">
             <span>Page {page} of {totalPages} ({total} bills)</span>
             <div className="flex gap-1.5">
               <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</Button>
@@ -257,7 +257,7 @@ export function PastBillsPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="grid shrink-0 grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
           <div className="px-4 py-2.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net</div>
             <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(sum?.totalNet ?? '0.00')}</div>

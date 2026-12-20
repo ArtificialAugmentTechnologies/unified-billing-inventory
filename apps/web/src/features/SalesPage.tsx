@@ -265,8 +265,8 @@ function SalesList({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex h-[calc(100dvh-90px)] flex-col gap-2 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-ink">{t('sales.title')}</h1>
           <p className="text-xs text-muted">{listQ.data ? `${listQ.data.total} document(s)` : t('app.loading')}</p>
@@ -277,17 +277,15 @@ function SalesList({
       </div>
 
       {savedNotice && (
-        <div className="flex items-center justify-between rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs font-medium text-success">
+        <div className="flex shrink-0 items-center justify-between rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs font-medium text-success">
           <span>{savedNotice}</span>
           <button type="button" onClick={onDismissNotice} className="ml-4 underline">Dismiss</button>
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
-        <div className="flex flex-wrap gap-3 p-3">
-          <div className="flex-1 min-w-56">
-            <Input label="Search Bill No / Party" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. 386 or Murugan" />
-          </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+        <div className="grid shrink-0 grid-cols-2 items-end gap-2 p-2.5 sm:grid-cols-4 lg:grid-cols-7">
+          <Input label="Search Bill No / Party" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. 386 or Murugan" />
           <Select label="Party" value={partyId} onChange={(e) => setPartyId(e.target.value)}>
             <option value="">All Parties</option>
             {ledgers.filter((l) => l.isActive).map((l) => (
@@ -311,15 +309,19 @@ function SalesList({
             <option value="CREDIT">Credit</option>
           </Select>
           <Input label="From Date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-          <Input label="To Date" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-          {(from || to) && (
-            <div className="flex items-end">
-              <Button size="sm" variant="ghost" onClick={() => { setFrom(''); setTo(''); }}>Clear</Button>
+          <div className="flex items-end gap-1">
+            <div className="min-w-0 flex-1">
+              <Input label="To Date" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
             </div>
-          )}
+            {(from || to) && (
+              <Button size="sm" variant="ghost" onClick={() => { setFrom(''); setTo(''); }} className="shrink-0 px-2">
+                ✕
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="h-[calc(100dvh-295px)] min-h-[260px] overflow-x-auto overflow-y-auto border-t border-border">
+        <div className="min-h-0 flex-1 overflow-auto border-t border-border">
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-zebra shadow-sm">
               <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
@@ -329,7 +331,8 @@ function SalesList({
                 <th className="px-3 py-2">Mode</th>
                 <th className="px-3 py-2">Party</th>
                 <th className="px-3 py-2 text-right">Total</th>
-                <th className="px-3 py-2 text-center">Payment</th>
+                <th className="px-3 py-2 text-right">Received</th>
+                <th className="px-3 py-2 text-right">Pending</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
@@ -348,11 +351,12 @@ function SalesList({
                   </td>
                   <td className="px-3 py-2 font-medium">{b.partyName}</td>
                   <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(b.total)}</td>
-                  <td className="px-3 py-2 text-center">
+                  <td className="px-3 py-2 text-right tabular-nums text-success font-medium">₹ {formatINR(b.received)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums font-medium">
                     {b.paymentStatus === 'OUTSTANDING' ? (
-                      <Badge tone="warning">Pending ₹{formatINR(b.pendingAmount ?? b.total)}</Badge>
+                      <span className="text-warning">₹ {formatINR(b.pendingAmount ?? b.total)}</span>
                     ) : (
-                      <Badge tone="success">Paid</Badge>
+                      <span className="text-muted">₹ 0.00</span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
@@ -361,13 +365,12 @@ function SalesList({
                         <Printer className="h-3.5 w-3.5" /> Print
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => onEdit(b)}>Edit</Button>
-                      <Button size="sm" variant="ghost" onClick={() => setCancelTarget(b)}>Cancel</Button>
                     </div>
                   </td>
                 </tr>
               ))}
               {!listQ.data?.items.length && (
-                <tr><td colSpan={8} className="px-3 py-8 text-center text-muted">No bills yet. Click "New Sales Bill" to start.</td></tr>
+                <tr><td colSpan={9} className="px-3 py-8 text-center text-muted">No bills yet. Click "New Sales Bill" to start.</td></tr>
               )}
             </tbody>
           </table>
@@ -388,7 +391,7 @@ function SalesList({
                   </div>
                 </div>
               )}
-              <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <div className="grid shrink-0 grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                 <div className="px-4 py-2.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Sales</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(sum?.totalNet ?? '0.00')}</div>
@@ -471,6 +474,8 @@ function SalesEntry({
   const [discountOpen, setDiscountOpen] = React.useState(false);
   const [billDiscMode, setBillDiscMode] = React.useState<'PCT' | 'AMT'>('PCT');
   const [billDiscVal, setBillDiscVal] = React.useState('0');
+  const [entryCancelOpen, setEntryCancelOpen] = React.useState(false);
+  const [entryCancelReason, setEntryCancelReason] = React.useState('');
 
   const [allPartiesRecent, setAllPartiesRecent] = React.useState(false);
   const [recentData, setRecentData] = React.useState<{ items: RecentRateRow[]; lastPurchaseCost: string | null }>({ items: [], lastPurchaseCost: null });
@@ -907,10 +912,10 @@ function SalesEntry({
   const activeItems = React.useMemo(() => items.filter((i) => i.isActive), [items]);
 
   return (
-    <div className="space-y-3">
-      {err && <div className="rounded bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
+    <div className="flex h-[calc(100dvh-105px)] flex-col gap-2.5 overflow-hidden">
+      {err && <div className="shrink-0 rounded bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
       {draftNotice && (
-        <div className="flex items-center justify-between rounded bg-info/10 px-3 py-2 text-xs text-info">
+        <div className="flex shrink-0 items-center justify-between rounded bg-info/10 px-3 py-2 text-xs text-info">
           <span>{draftNotice}</span>
           <button
             type="button"
@@ -928,14 +933,38 @@ function SalesEntry({
         </div>
       )}
 
-      {/* 3-Column Header on 12-col CSS Grid (single row at >=1100px, right panel stacks below <1100px) */}
-      <div className="grid grid-cols-1 gap-3 min-[1100px]:grid-cols-12">
+      {/* 3-Column Header on 12-col CSS Grid (equal height boxes) */}
+      <div className="grid shrink-0 grid-cols-1 items-stretch gap-3 min-[1100px]:grid-cols-12">
         {/* COLUMN 1 (4/12): PARTY */}
-        <div className="min-w-0 rounded-xl border border-border bg-surface p-3 shadow-sm min-[1100px]:col-span-4">
+        <div className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-border bg-surface p-3 shadow-sm min-[1100px]:col-span-4">
           <div className="relative">
-            <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">
-              {t('sales.partyName')}
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">
+                {t('sales.partyName')}
+              </label>
+              <div className="inline-flex rounded-md border border-border bg-zebra p-0.5 text-[10px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (docType === 'ESTIMATE') setDocType('SALE_GST');
+                  }}
+                  className={`rounded px-2 py-0.5 cursor-pointer ${
+                    docType !== 'ESTIMATE' ? 'bg-[#1E1B3A] text-white' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  With GST
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDocType('ESTIMATE')}
+                  className={`rounded px-2 py-0.5 cursor-pointer ${
+                    docType === 'ESTIMATE' ? 'bg-[#1E1B3A] text-white' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  Without GST
+                </button>
+              </div>
+            </div>
             <input
               type="text"
               autoFocus
@@ -1013,7 +1042,7 @@ function SalesEntry({
         </div>
 
         {/* COLUMN 2 (3/12): DOCUMENT DETAILS */}
-        <div className="min-w-0 rounded-xl border border-border bg-surface p-3 shadow-sm min-[1100px]:col-span-3">
+        <div className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-border bg-surface p-3 shadow-sm min-[1100px]:col-span-3">
           <div className="space-y-2">
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">
@@ -1127,7 +1156,7 @@ function SalesEntry({
               if (row) applyRecentRow(row);
             }
           }}
-          className="flex h-[178px] min-w-0 flex-col rounded-xl border border-border bg-surface p-2.5 shadow-sm outline-none focus:ring-2 focus:ring-accent/30 min-[1100px]:col-span-5"
+          className="flex h-full min-h-[192px] min-w-0 flex-col rounded-xl border border-border bg-surface p-2.5 shadow-sm outline-none focus:ring-2 focus:ring-accent/30 min-[1100px]:col-span-5"
         >
           <div className="mb-1 flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wide text-ink">
@@ -1143,7 +1172,7 @@ function SalesEntry({
             </label>
           </div>
 
-          <div className="flex-1 overflow-y-auto rounded border border-border">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden rounded border border-border">
             {!focusedItemId ? (
               <div className="flex h-full items-center justify-center text-xs text-muted">
                 Select an item to see previous sales
@@ -1156,14 +1185,14 @@ function SalesEntry({
               <table className="w-full table-fixed border-collapse text-[11px]">
                 <thead className="sticky top-0 z-10 bg-zebra text-left text-muted">
                   <tr className="border-b border-border">
-                    <th className="w-[20%] px-1 py-1">Bill No</th>
-                    <th className="w-[16%] px-1 py-1">Date</th>
-                    <th className="w-[9%] px-1 py-1 text-right">Qty</th>
-                    <th className="w-[13%] px-1 py-1 text-right">Rate</th>
+                    <th className="w-[15%] px-1 py-1">Bill No</th>
+                    <th className="w-[15%] px-1 py-1">Date</th>
+                    <th className="w-[8%] px-1 py-1 text-right">Qty</th>
+                    <th className="w-[12%] px-1 py-1 text-right">Rate</th>
                     <th className="w-[14%] px-1 py-1 text-right">Total</th>
-                    <th className="w-[13%] px-1 py-1 text-right">Tax Rate</th>
-                    <th className="w-[7%] px-1 py-1 text-right">Dis%</th>
-                    <th className="w-[8%] px-1 py-1 text-right">Dis</th>
+                    <th className="w-[14%] px-1 py-1 text-right">Tax Rate</th>
+                    <th className="w-[10%] px-1 py-1 text-right">Dis%</th>
+                    <th className="w-[12%] px-1 py-1 text-right">Dis</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1174,18 +1203,11 @@ function SalesEntry({
                       className={`cursor-pointer border-b border-border/60 tabular-nums ${
                         i === recentHighlight
                           ? 'bg-accent/15 font-semibold'
-                          : i === 0
-                            ? 'bg-emerald-50/70'
-                            : 'hover:bg-zebra'
+                          : 'hover:bg-zebra'
                       }`}
                     >
                       <td className="truncate px-1 py-1 font-mono" title={r.partyName}>
                         {r.billNumber}
-                        {i === 0 && (
-                          <span className="ml-1 rounded bg-success/20 px-1 text-[9px] font-bold text-success">
-                            Latest
-                          </span>
-                        )}
                       </td>
                       <td className="px-1 py-1">{formatDate(r.date)}</td>
                       <td className="px-1 py-1 text-right">{Number(r.qty)}</td>
@@ -1201,13 +1223,7 @@ function SalesEntry({
             )}
           </div>
 
-          <div className="mt-1 flex items-center justify-between text-[11px] text-muted">
-            <span>
-              Last purchase cost:{' '}
-              <b className="tabular-nums text-ink">
-                {recentData.lastPurchaseCost ? `₹ ${formatINR(recentData.lastPurchaseCost)}` : '—'}
-              </b>
-            </span>
+          <div className="mt-1 flex items-center justify-end text-[11px] text-muted">
             {party && (
               <Badge tone={party.region === 'PRIMARY' ? 'success' : party.region === 'SECONDARY' ? 'warning' : 'info'}>
                 {party.region} ({taxMode})
@@ -1218,8 +1234,8 @@ function SalesEntry({
       </div>
 
       {/* ITEM GRID */}
-      <div className="rounded-xl border border-border bg-surface shadow-sm">
-        <div className="max-h-[300px] overflow-y-auto overflow-x-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+        <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full table-fixed border-collapse text-xs">
             <thead className="sticky top-0 z-10 bg-zebra text-left text-muted shadow-sm">
               <tr className="border-b border-border">
@@ -1436,6 +1452,11 @@ function SalesEntry({
             <Button size="sm" variant="secondary" onClick={() => setDiscountOpen(true)}>
               {t('sales.discount')}
             </Button>
+            {editingId && (
+              <Button size="sm" variant="danger" onClick={() => setEntryCancelOpen(true)}>
+                Cancel Order
+              </Button>
+            )}
             <Button disabled={saving} onClick={() => void saveBillAction()}>
               {saving ? t('common.saving') : editingId ? t('common.edit') : t('common.save')}
             </Button>
@@ -1515,19 +1536,66 @@ function SalesEntry({
 
       {/* Discount Modal (Bill-level % or Amount) */}
       <Modal open={discountOpen} title="Bill Discount" onClose={() => setDiscountOpen(false)}>
-        <div className="space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            applyBillDiscount();
+          }}
+          className="space-y-3"
+        >
           <div className="grid grid-cols-2 gap-3">
             <Select label="Discount Type" value={billDiscMode} onChange={(e) => setBillDiscMode(e.target.value as 'PCT' | 'AMT')}>
               <option value="PCT">Percentage (%)</option>
               <option value="AMT">Amount (₹)</option>
             </Select>
-            <Input label="Value" type="number" step="0.01" value={billDiscVal} onChange={(e) => setBillDiscVal(e.target.value)} autoFocus />
+            <Input label="Value" type="number" step="0.01" min="0" value={billDiscVal} onChange={(e) => setBillDiscVal(e.target.value)} autoFocus />
           </div>
+          <div className="flex justify-between gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setBillDiscVal('0');
+                setLines((prev) => prev.map((l) => (l.itemId ? { ...l, discountPct: '0.00' } : l)));
+                setDiscountOpen(false);
+              }}
+            >
+              Clear Discount
+            </Button>
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" onClick={() => setDiscountOpen(false)}>Cancel</Button>
+              <Button type="submit">Apply Discount</Button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Cancel Order Modal (inside Edit mode) */}
+      <Modal open={entryCancelOpen} title={`Cancel Order ${previewBillNo}`} onClose={() => setEntryCancelOpen(false)}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!editingId) return;
+            await apiFetch(`/sales/${editingId}/cancel`, {
+              method: 'POST',
+              body: JSON.stringify({ reason: entryCancelReason }),
+            });
+            setEntryCancelOpen(false);
+            setEntryCancelReason('');
+            await qc.invalidateQueries({ queryKey: ['sales'] });
+            await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+            await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+            onCancel();
+          }}
+          className="space-y-3"
+        >
+          <p className="text-xs text-muted">Bills are never silently deleted. Stock movements will be reversed and logged.</p>
+          <Input label="Cancellation Reason" value={entryCancelReason} onChange={(e) => setEntryCancelReason(e.target.value)} required minLength={2} autoFocus />
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setDiscountOpen(false)}>Cancel</Button>
-            <Button onClick={applyBillDiscount}>Apply Discount</Button>
+            <Button type="button" variant="secondary" onClick={() => setEntryCancelOpen(false)}>Close</Button>
+            <Button type="submit" variant="danger">Confirm Cancel</Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       {/* Product Details & Stock Modal */}

@@ -38,6 +38,7 @@ interface PurchaseDto {
   freight: string;
   otherCharges: string;
   total: string;
+  received?: string;
   creditCash?: 'CREDIT' | 'CASH';
   pendingAmount?: string;
   paymentStatus?: 'OUTSTANDING' | 'PAID';
@@ -82,6 +83,8 @@ export function PurchasesPage() {
   const [supDate, setSupDate] = React.useState('');
   const [freight, setFreight] = React.useState('0');
   const [otherCharges, setOtherCharges] = React.useState('0');
+  const [billCreditCash, setBillCreditCash] = React.useState<'CREDIT' | 'CASH'>('CREDIT');
+  const [paidAmount, setPaidAmount] = React.useState('0.00');
   const [lines, setLines] = React.useState<PurchaseGridLine[]>([emptyPurchaseLine()]);
   const [focusedRowIdx, setFocusedRowIdx] = React.useState(0);
   const [allSuppliersRecent, setAllSuppliersRecent] = React.useState(false);
@@ -172,6 +175,8 @@ export function PurchasesPage() {
     setSupDate('');
     setFreight('0');
     setOtherCharges('0');
+    setBillCreditCash('CREDIT');
+    setPaidAmount('0.00');
     setLines([emptyPurchaseLine()]);
     setFocusedRowIdx(0);
     setErr(null);
@@ -189,6 +194,8 @@ export function PurchasesPage() {
     setSupDate(full.supplierBillDate ?? '');
     setFreight(full.freight);
     setOtherCharges(full.otherCharges);
+    setBillCreditCash(full.creditCash ?? 'CREDIT');
+    setPaidAmount(full.received ?? '0.00');
     setFocusedRowIdx(0);
     setLines(
       full.lines.map((l) => ({
@@ -210,8 +217,11 @@ export function PurchasesPage() {
     });
     setCancelTarget(null);
     setCancelReason('');
+    setOpen(false);
+    resetForm();
     await qc.invalidateQueries({ queryKey: ['purchases'] });
     await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+    await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
   }
 
   const previewBillNo = React.useMemo(() => {
@@ -283,6 +293,8 @@ export function PurchasesPage() {
           supplierBillDate: supDate || undefined,
           freight: freight || '0',
           otherCharges: otherCharges || '0',
+          creditCash: billCreditCash,
+          received: paidAmount || '0',
           lines: valid,
         }),
       });
@@ -299,10 +311,10 @@ export function PurchasesPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-[calc(100dvh-90px)] flex-col gap-2 overflow-hidden">
       {!open && (
         <>
-      <div className="flex items-center justify-between">
+      <div className="flex shrink-0 items-center justify-between">
         <div>
           <h1 className="text-xl font-bold text-ink">{t('purchases.title')}</h1>
           <p className="text-xs text-muted">Purchase, Purchase Return, PO, Inward &amp; RCM</p>
@@ -317,16 +329,14 @@ export function PurchasesPage() {
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
-        <div className="flex flex-wrap gap-3 p-3">
-          <div className="min-w-56">
-            <Select label="Party (Supplier)" value={filterPartyId} onChange={(e) => setFilterPartyId(e.target.value)}>
-              <option value="">All Parties</option>
-              {sortedSuppliers.map((l) => (
-                <option key={l.id} value={l.id}>{l.name}</option>
-              ))}
-            </Select>
-          </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+        <div className="grid shrink-0 grid-cols-2 items-end gap-2 p-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          <Select label="Party (Supplier)" value={filterPartyId} onChange={(e) => setFilterPartyId(e.target.value)}>
+            <option value="">All Parties</option>
+            {sortedSuppliers.map((l) => (
+              <option key={l.id} value={l.id}>{l.name}</option>
+            ))}
+          </Select>
           <Select label="Payment Status" value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as 'ALL' | 'OUTSTANDING' | 'PAID')}>
             <option value="ALL">All</option>
             <option value="OUTSTANDING">Outstanding</option>
@@ -338,25 +348,29 @@ export function PurchasesPage() {
             <option value="CREDIT">Credit</option>
           </Select>
           <Input label="From Date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-          <Input label="To Date" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-          {(from || to) && (
-            <div className="flex items-end">
-              <Button size="sm" variant="ghost" onClick={() => { setFrom(''); setTo(''); }}>Clear</Button>
+          <div className="flex items-end gap-1">
+            <div className="min-w-0 flex-1">
+              <Input label="To Date" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
             </div>
-          )}
+            {(from || to) && (
+              <Button size="sm" variant="ghost" onClick={() => { setFrom(''); setTo(''); }} className="shrink-0 px-2">
+                ✕
+              </Button>
+            )}
+          </div>
         </div>
-        <div className="h-[calc(100dvh-295px)] min-h-[260px] overflow-x-auto overflow-y-auto border-t border-border">
+        <div className="min-h-0 flex-1 overflow-auto border-t border-border">
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-zebra shadow-sm">
               <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
                 <th className="px-3 py-2">No</th>
                 <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">Type</th>
                 <th className="px-3 py-2">Mode</th>
                 <th className="px-3 py-2">Supplier</th>
                 <th className="px-3 py-2">Supplier Bill</th>
                 <th className="px-3 py-2 text-right">Total</th>
-                <th className="px-3 py-2 text-center">Payment</th>
+                <th className="px-3 py-2 text-right">Received</th>
+                <th className="px-3 py-2 text-right">Pending</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
@@ -369,18 +383,18 @@ export function PurchasesPage() {
                 >
                   <td className="px-3 py-2 font-mono text-xs font-semibold">{p.billNumber}</td>
                   <td className="px-3 py-2 text-xs tabular-nums">{formatDate(p.date)}</td>
-                  <td className="px-3 py-2"><Badge>{p.docType.replaceAll('_', ' ')}</Badge></td>
                   <td className="px-3 py-2">
                     <Badge tone={p.creditCash === 'CASH' ? 'success' : 'info'}>{p.creditCash ?? 'CREDIT'}</Badge>
                   </td>
                   <td className="px-3 py-2 font-medium">{p.partyName}</td>
                   <td className="px-3 py-2 text-xs">{p.supplierBillNo || '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(p.total)}</td>
-                  <td className="px-3 py-2 text-center">
+                  <td className="px-3 py-2 text-right tabular-nums font-medium text-success">₹ {formatINR(p.received ?? '0.00')}</td>
+                  <td className="px-3 py-2 text-right tabular-nums font-medium">
                     {p.paymentStatus === 'OUTSTANDING' ? (
-                      <Badge tone="warning">Pending ₹{formatINR(p.pendingAmount ?? p.total)}</Badge>
+                      <span className="text-warning">₹ {formatINR(p.pendingAmount ?? p.total)}</span>
                     ) : (
-                      <Badge tone="success">Paid</Badge>
+                      <span className="text-muted">₹ 0.00</span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
@@ -402,7 +416,6 @@ export function PurchasesPage() {
                         <Printer className="h-3.5 w-3.5" /> Print
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => void openEdit(p)}>Edit</Button>
-                      <Button size="sm" variant="ghost" onClick={() => setCancelTarget(p)}>Cancel</Button>
                     </div>
                   </td>
                 </tr>
@@ -429,7 +442,7 @@ export function PurchasesPage() {
                   </div>
                 </div>
               )}
-              <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <div className="grid shrink-0 grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                 <div className="px-4 py-2.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Purchases</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(sum?.totalNet ?? '0.00')}</div>
@@ -465,13 +478,13 @@ export function PurchasesPage() {
         }, new Decimal(0));
         const netTotal = new Decimal(grandTotal).plus(estimatedGst).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
         return (
-          <form onSubmit={save} className="space-y-3">
-            {err && <div className="rounded border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
+          <form onSubmit={save} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
+            {err && <div className="shrink-0 rounded border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
 
-            {/* 3-Column Header matching Sales Entry */}
-            <div className="grid gap-3 lg:grid-cols-12">
+            {/* 3-Column Header matching Sales Entry (equal height boxes) */}
+            <div className="grid shrink-0 items-stretch gap-3 lg:grid-cols-12">
               {/* Col 1 (4/12): Supplier */}
-              <div className="flex flex-col justify-between rounded-lg border border-border bg-surface p-3 shadow-sm lg:col-span-4">
+              <div className="flex h-full flex-col justify-between rounded-lg border border-border bg-surface p-3 shadow-sm lg:col-span-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <label className="text-[11px] font-bold uppercase tracking-wide text-muted">Supplier Name</label>
@@ -520,18 +533,31 @@ export function PurchasesPage() {
               {/* Col 2 (3/12): Document Details */}
               <div className="flex flex-col justify-between rounded-lg border border-border bg-surface p-3 shadow-sm lg:col-span-3">
                 <div className="space-y-2">
-                  <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-muted">Document Type</label>
-                    <select
-                      value={docType}
-                      onChange={(e) => setDocType(e.target.value)}
-                      disabled={!!editingId}
-                      className="h-9 w-full rounded border border-border bg-surface px-2 text-xs font-semibold text-ink outline-none focus:border-accent"
-                    >
-                      {PURCHASE_DOC_TYPES.map((t) => (
-                        <option key={t} value={t}>{t.replaceAll('_', ' ')}</option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-muted">Document Type</label>
+                      <select
+                        value={docType}
+                        onChange={(e) => setDocType(e.target.value)}
+                        disabled={!!editingId}
+                        className="h-9 w-full rounded border border-border bg-surface px-2 text-xs font-semibold text-ink outline-none focus:border-accent"
+                      >
+                        {PURCHASE_DOC_TYPES.map((t) => (
+                          <option key={t} value={t}>{t.replaceAll('_', ' ')}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-muted">Bill Type</label>
+                      <select
+                        value={billCreditCash}
+                        onChange={(e) => setBillCreditCash(e.target.value as 'CREDIT' | 'CASH')}
+                        className="h-9 w-full rounded border border-border bg-surface px-2 text-xs font-semibold text-ink outline-none focus:border-accent"
+                      >
+                        <option value="CREDIT">Credit</option>
+                        <option value="CASH">Cash</option>
+                      </select>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -644,8 +670,8 @@ export function PurchasesPage() {
             </div>
 
             {/* Item Grid */}
-            <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
-              <div className="max-h-[300px] overflow-y-auto">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
+              <div className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full table-fixed border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-zebra text-left text-muted">
                     <tr className="border-b border-border">
@@ -777,8 +803,8 @@ export function PurchasesPage() {
             </div>
 
             {/* Bottom Totals & Actions Card */}
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface p-3 shadow-sm">
-              <div className="flex flex-wrap items-center gap-6">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface p-3 shadow-sm">
+              <div className="flex flex-wrap items-center gap-4">
                 <div>
                   <div className="text-[11px] font-bold uppercase tracking-wide text-muted">Net Total</div>
                   <div className="text-2xl font-extrabold tabular-nums text-danger">₹ {formatINR(netTotal)}</div>
@@ -787,13 +813,49 @@ export function PurchasesPage() {
                   </div>
                 </div>
                 <div className="w-28">
+                  <Input
+                    label="Paid (₹)"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={paidAmount}
+                    onChange={(e) => setPaidAmount(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-muted">Balance</div>
+                  <div
+                    className={`text-xl font-extrabold tabular-nums ${
+                      Decimal.max(0, new Decimal(netTotal).minus(Number(paidAmount) || 0)).gt(0)
+                        ? 'text-warning'
+                        : 'text-success'
+                    }`}
+                  >
+                    ₹ {formatINR(Decimal.max(0, new Decimal(netTotal).minus(Number(paidAmount) || 0)).toFixed(2))}
+                  </div>
+                </div>
+                <div className="w-24">
                   <Input label="Freight" type="number" step="0.01" value={freight} onChange={(e) => setFreight(e.target.value)} />
                 </div>
-                <div className="w-28">
+                <div className="w-24">
                   <Input label="Other Charges" type="number" step="0.01" value={otherCharges} onChange={(e) => setOtherCharges(e.target.value)} />
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                {editingId && (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    onClick={() =>
+                      setCancelTarget({
+                        id: editingId,
+                        billNumber: editingBillNo,
+                      } as PurchaseDto)
+                    }
+                  >
+                    Cancel Purchase
+                  </Button>
+                )}
                 <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
                   Exit
                 </Button>
