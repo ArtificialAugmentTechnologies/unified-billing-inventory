@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { formatDate, formatINR } from '@ubi/shared';
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   BarChart3,
   BookOpen,
@@ -14,13 +15,14 @@ import {
   MessageSquareText,
   Package,
   Plus,
+  Receipt,
   ShoppingCart,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import type { MeDto } from '../lib/types';
 import { Badge, Button, Card, Modal } from '../components/ui';
 
-type DashPeriod = '7d' | 'week' | 'month' | 'year';
+type DashPeriod = '7d' | 'month' | 'year';
 type StockBucket = 'inStock' | 'lowStock' | 'outOfStock';
 
 interface StockItemSummary {
@@ -106,11 +108,9 @@ export function DashboardPage() {
       ? `${formatDate(from)} – ${formatDate(to)}`
       : period === '7d'
         ? 'Last 7 Days'
-        : period === 'week'
-          ? 'This Week'
-          : period === 'month'
-            ? 'This Month (Weekly)'
-            : 'This Year (Monthly)';
+        : period === 'month'
+          ? 'This Month (Weekly)'
+          : 'This Year (Jan–Dec)';
 
   const openStockDetails = (bucket: StockBucket) => {
     setStockTab(bucket);
@@ -147,73 +147,67 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* 5 Two-Tone High-Contrast KPI Cards */}
+      {/* 5 Luxury Velvet Plum KPI Cards with Subtle Accent Glow */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {[
           {
             label: t('dashboard.totalSales'),
             value: `₹ ${formatINR(d?.totalSales ?? '0', 0)}`,
-            sub: `Period: ₹ ${formatINR(d?.periodSales ?? '0', 0)}`,
             icon: IndianRupee,
-            cardCls: 'from-[#1E1B3A] to-[#2F2A5E] border-[#3B3573]',
-            iconCls: 'bg-blue-500/20 text-blue-300 ring-1 ring-blue-400/30',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(229, 184, 105, 0.28), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+            iconCls: 'bg-[#E5B869]/20 text-[#F3D28F] ring-1 ring-[#E5B869]/35',
           },
           {
             label: t('dashboard.totalPurchases'),
             value: `₹ ${formatINR(d?.totalPurchases ?? '0', 0)}`,
-            sub: `Period: ₹ ${formatINR(d?.periodPurchases ?? '0', 0)}`,
             icon: ShoppingCart,
-            cardCls: 'from-[#132A2E] to-[#1A4348] border-[#245C62]',
-            iconCls: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/30',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(16, 185, 129, 0.24), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+            iconCls: 'bg-[#059669]/25 text-emerald-300 ring-1 ring-emerald-400/35',
           },
           {
             label: t('dashboard.inventoryValue'),
             value: `₹ ${formatINR(d?.inventoryValue ?? '0', 0)}`,
-            sub: `${stock.total} Active Items`,
             icon: Package,
-            cardCls: 'from-[#281E42] to-[#3E2E68] border-[#523D88]',
-            iconCls: 'bg-violet-500/20 text-violet-300 ring-1 ring-violet-400/30',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(168, 85, 247, 0.28), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+            iconCls: 'bg-[#7E22CE]/35 text-purple-200 ring-1 ring-purple-400/35',
           },
           {
             label: t('dashboard.outstanding'),
             value: `₹ ${formatINR(d?.receivables ?? '0', 0)}`,
-            sub: `Payables: ₹ ${formatINR(d?.payables ?? '0', 0)}`,
             icon: Clock,
-            cardCls: 'from-[#3B2118] to-[#5B2E1E] border-[#7B3D27]',
-            iconCls: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/30',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(245, 158, 11, 0.25), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+            iconCls: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/35',
           },
           {
             label: t('dashboard.todayTxns'),
             value: String(d?.todayTransactions ?? 0),
-            sub: `${d?.periodTxCount ?? 0} in ${periodTitle}`,
             icon: CalendarCheck,
-            cardCls: 'from-[#14253D] to-[#1D3960] border-[#2A4E80]',
-            iconCls: 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-400/30',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 29, 72, 0.25), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+            iconCls: 'bg-[#E11D48]/25 text-rose-300 ring-1 ring-rose-400/35',
           },
         ].map((k) => (
           <div
             key={k.label}
-            className={`flex items-center gap-3 rounded-xl border bg-gradient-to-br p-3.5 text-white shadow-sm ${k.cardCls}`}
+            style={{ backgroundImage: k.glowStyle }}
+            className="flex items-center justify-between gap-3 rounded-xl border border-[#4A265A] p-4 text-white shadow-md"
           >
-            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${k.iconCls}`}>
-              <k.icon className="h-5 w-5" />
-            </div>
             <div className="min-w-0">
-              <div className="text-[11px] font-medium text-slate-300 truncate">{k.label}</div>
-              <div className="text-lg font-extrabold tabular-nums text-white truncate">{k.value}</div>
-              <div className="text-[10px] text-slate-300/80 truncate tabular-nums">{k.sub}</div>
+              <div className="text-[11px] font-medium text-purple-200/80 truncate">{k.label}</div>
+              <div className="mt-1 text-xl font-extrabold tabular-nums text-white truncate">{k.value}</div>
+            </div>
+            <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${k.iconCls}`}>
+              <k.icon className="h-4 w-4" />
             </div>
           </div>
         ))}
       </div>
 
-      {/* Period Selector Bar (Day / Week / Month / Year + Custom Range) */}
+      {/* Period Selector Bar (Last 7 Days / Month / Year + Custom Range) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-2.5 shadow-2xs">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
               { id: '7d', label: 'Last 7 Days' },
-              { id: 'week', label: 'This Week' },
               { id: 'month', label: 'This Month' },
               { id: 'year', label: 'This Year' },
             ] as const
@@ -280,8 +274,8 @@ export function DashboardPage() {
               </span>
             </div>
             <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-zebra">
-              <div className="bg-emerald-500 transition-all" style={{ width: `${cashPct}%` }} />
-              <div className="bg-amber-500 transition-all" style={{ width: `${cashCreditSum > 0 ? 100 - cashPct : 0}%` }} />
+              <div className="bg-[#7E22CE] transition-all" style={{ width: `${cashPct}%` }} />
+              <div className="bg-[#E5B869] transition-all" style={{ width: `${cashCreditSum > 0 ? 100 - cashPct : 0}%` }} />
             </div>
           </div>
         </Card>
@@ -295,44 +289,58 @@ export function DashboardPage() {
           }
           className="lg:col-span-3"
         >
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-col items-center gap-3">
             <button
               type="button"
-              onClick={() => openStockDetails('inStock')}
+              onClick={() => openStockDetails(stockTab)}
               title="Click to view stock items breakdown"
-              className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full transition-transform hover:scale-105 cursor-pointer"
+              className="relative flex h-28 w-28 shrink-0 items-center justify-center rounded-full shadow-sm transition-transform hover:scale-105 cursor-pointer"
               style={{
-                background: `conic-gradient(#10B981 0% ${inPct}%, #F59E0B ${inPct}% ${inPct + lowPct}%, #EF4444 ${inPct + lowPct}% 100%)`,
+                background: `conic-gradient(#7E22CE 0% ${inPct}%, #E5B869 ${inPct}% ${inPct + lowPct}%, #BE123C ${inPct + lowPct}% 100%)`,
               }}
             >
-              <div className="flex h-16 w-16 flex-col items-center justify-center rounded-full bg-surface">
-                <span className="text-base font-bold tabular-nums">{inPct}%</span>
-                <span className="text-[10px] text-muted">In Stock</span>
+              <div className="flex h-[74px] w-[74px] flex-col items-center justify-center rounded-full bg-surface shadow-inner">
+                <span
+                  className={`text-lg font-extrabold tabular-nums ${
+                    stockTab === 'inStock' ? 'text-[#6D28D9]' : stockTab === 'lowStock' ? 'text-[#B45309]' : 'text-[#BE123C]'
+                  }`}
+                >
+                  {stockTab === 'inStock' ? inPct : stockTab === 'lowStock' ? lowPct : outPct}%
+                </span>
+                <span className="text-[10px] font-medium text-muted">
+                  {stockTab === 'inStock' ? 'In Stock' : stockTab === 'lowStock' ? 'Low Stock' : 'Out Stock'}
+                </span>
               </div>
             </button>
-            <div className="space-y-1.5 text-xs flex-1">
+            <div className="w-full space-y-1.5 text-xs">
               <button
                 type="button"
                 onClick={() => openStockDetails('inStock')}
-                className="flex w-full justify-between rounded px-1.5 py-0.5 hover:bg-zebra cursor-pointer"
+                className={`flex w-full justify-between rounded-lg px-2 py-1 cursor-pointer transition-colors ${
+                  stockTab === 'inStock' ? 'bg-primary/10 font-semibold' : 'hover:bg-zebra'
+                }`}
               >
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-success" />In Stock</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#7E22CE]" />In Stock</span>
                 <b className="tabular-nums">{stock.inStock} ({inPct}%)</b>
               </button>
               <button
                 type="button"
                 onClick={() => openStockDetails('lowStock')}
-                className="flex w-full justify-between rounded px-1.5 py-0.5 hover:bg-zebra cursor-pointer"
+                className={`flex w-full justify-between rounded-lg px-2 py-1 cursor-pointer transition-colors ${
+                  stockTab === 'lowStock' ? 'bg-warning/10 font-semibold' : 'hover:bg-zebra'
+                }`}
               >
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-warning" />Low Stock</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#E5B869]" />Low Stock</span>
                 <b className="tabular-nums">{stock.lowStock} ({lowPct}%)</b>
               </button>
               <button
                 type="button"
                 onClick={() => openStockDetails('outOfStock')}
-                className="flex w-full justify-between rounded px-1.5 py-0.5 hover:bg-zebra cursor-pointer"
+                className={`flex w-full justify-between rounded-lg px-2 py-1 cursor-pointer transition-colors ${
+                  stockTab === 'outOfStock' ? 'bg-danger/10 font-semibold' : 'hover:bg-zebra'
+                }`}
               >
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-danger" />Out of Stock</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#BE123C]" />Out of Stock</span>
                 <b className="tabular-nums">{stock.outOfStock} ({outPct}%)</b>
               </button>
             </div>
@@ -340,22 +348,75 @@ export function DashboardPage() {
         </Card>
 
         <Card title={t('dashboard.quickActions')} className="lg:col-span-4">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             {[
-              { label: t('dashboard.newBill'), to: '/sales?new=1', icon: Plus, cls: 'bg-[#1E1B3A] text-white hover:bg-[#2F2A5E]' },
-              { label: t('dashboard.createLedger'), to: '/ledgers/new', icon: BookOpen, cls: 'bg-indigo-600 text-white hover:bg-indigo-700' },
-              { label: t('dashboard.addItem'), to: '/items?new=1', icon: Package, cls: 'bg-emerald-600 text-white hover:bg-emerald-700' },
-              { label: t('dashboard.addPurchase'), to: '/purchases?new=1', icon: ShoppingCart, cls: 'bg-violet-600 text-white hover:bg-violet-700' },
-              { label: t('dashboard.viewReports'), to: '/reports', icon: BarChart3, cls: 'bg-amber-500 text-slate-950 hover:bg-amber-400' },
-              { label: t('dashboard.lowStock'), to: '/inventory?low=1', icon: AlertTriangle, cls: 'bg-rose-600 text-white hover:bg-rose-700' },
+              {
+                label: t('dashboard.newBill'),
+                to: '/sales?new=1',
+                icon: Plus,
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(229, 184, 105, 0.30), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+                iconWrap: 'bg-[#E5B869]/20 text-[#F3D28F] ring-1 ring-[#E5B869]/40',
+              },
+              {
+                label: t('dashboard.createLedger'),
+                to: '/ledgers/new',
+                icon: BookOpen,
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(168, 85, 247, 0.28), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+                iconWrap: 'bg-[#7E22CE]/35 text-purple-200 ring-1 ring-purple-400/40',
+              },
+              {
+                label: t('dashboard.addItem'),
+                to: '/items?new=1',
+                icon: Package,
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(16, 185, 129, 0.24), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+                iconWrap: 'bg-[#059669]/25 text-emerald-300 ring-1 ring-emerald-400/40',
+              },
+              {
+                label: t('dashboard.addPurchase'),
+                to: '/purchases?new=1',
+                icon: ShoppingCart,
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(245, 158, 11, 0.24), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+                iconWrap: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40',
+              },
+              {
+                label: t('dashboard.viewReports'),
+                to: '/reports',
+                icon: BarChart3,
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(56, 189, 248, 0.22), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+                iconWrap: 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40',
+              },
+              {
+                label: t('dashboard.lowStock'),
+                to: '/inventory?low=1',
+                icon: AlertTriangle,
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 29, 72, 0.26), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+                iconWrap: 'bg-[#E11D48]/25 text-rose-300 ring-1 ring-rose-400/40',
+              },
+              {
+                label: 'Vouchers',
+                to: '/vouchers',
+                icon: Receipt,
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(20, 184, 166, 0.24), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+                iconWrap: 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-400/40',
+              },
+              {
+                label: 'Past Bills',
+                to: '/past-bills',
+                icon: Archive,
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(229, 184, 105, 0.24), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+                iconWrap: 'bg-[#E5B869]/20 text-[#F3D28F] ring-1 ring-[#E5B869]/40',
+              },
             ].map((a) => (
               <Link
                 key={a.label}
                 to={a.to}
-                className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold shadow-2xs transition-colors ${a.cls}`}
+                style={{ backgroundImage: a.glowStyle }}
+                className="flex items-center gap-2.5 rounded-xl border border-[#4A265A] px-3 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-110"
               >
-                <a.icon className="h-4 w-4 shrink-0" />
-                {a.label}
+                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${a.iconWrap}`}>
+                  <a.icon className="h-3.5 w-3.5" />
+                </span>
+                <span className="truncate">{a.label}</span>
               </Link>
             ))}
           </div>
@@ -501,31 +562,62 @@ export function DashboardPage() {
 }
 
 function MiniBarChart({ data }: { data: { label: string; sales: number; purchases: number }[] }) {
+  const [hoveredIdx, setHoveredIdx] = React.useState<number | null>(null);
+  const [selectedIdx, setSelectedIdx] = React.useState<number | null>(null);
   const max = Math.max(1, ...data.flatMap((d) => [d.sales, d.purchases]));
+  const activeIdx = hoveredIdx ?? selectedIdx;
+  const activeItem = activeIdx !== null ? data[activeIdx] : null;
+
   return (
     <div className="space-y-2">
-      <div className="flex h-36 items-end gap-2 pt-4">
-        {data.map((d) => (
-          <div key={d.label} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-            <div className="flex w-full items-end justify-center gap-1 flex-1">
-              <div
-                title={`Sales: ₹${formatINR(d.sales, 0)}`}
-                className="w-2.5 rounded-t bg-blue-600 transition-all"
-                style={{ height: `${Math.max(4, Math.round((d.sales / max) * 100))}%` }}
-              />
-              <div
-                title={`Purchases: ₹${formatINR(d.purchases, 0)}`}
-                className="w-2.5 rounded-t bg-emerald-500 transition-all"
-                style={{ height: `${Math.max(4, Math.round((d.purchases / max) * 100))}%` }}
-              />
-            </div>
-            <span className="text-[10px] text-muted">{d.label}</span>
-          </div>
-        ))}
+      <div className="flex min-h-[22px] items-center justify-between rounded bg-zebra/70 px-2.5 py-1 text-[11px]">
+        {activeItem ? (
+          <>
+            <span className="font-semibold text-ink">{activeItem.label}</span>
+            <span className="tabular-nums">
+              <span className="font-semibold text-[#7E22CE]">Sales: ₹{formatINR(activeItem.sales, 0)}</span>
+              <span className="mx-1.5 text-muted">·</span>
+              <span className="font-semibold text-[#B45309]">Purchases: ₹{formatINR(activeItem.purchases, 0)}</span>
+            </span>
+          </>
+        ) : (
+          <span className="text-muted">Hover or click any bar to see exact Sales &amp; Purchase amounts</span>
+        )}
+      </div>
+      <div className="flex h-32 items-end gap-1.5 pt-2">
+        {data.map((d, idx) => {
+          const isSelected = selectedIdx === idx;
+          return (
+            <button
+              key={d.label}
+              type="button"
+              onMouseEnter={() => setHoveredIdx(idx)}
+              onMouseLeave={() => setHoveredIdx(null)}
+              onClick={() => setSelectedIdx((cur) => (cur === idx ? null : idx))}
+              className={`group relative flex h-full flex-1 flex-col items-center justify-end gap-1 rounded px-0.5 pt-2 transition-colors cursor-pointer ${
+                isSelected ? 'bg-accent/15 ring-1 ring-accent' : 'hover:bg-zebra'
+              }`}
+            >
+              <div className="flex w-full flex-1 items-end justify-center gap-0.5">
+                <div
+                  title={`Sales (${d.label}): ₹${formatINR(d.sales, 0)}`}
+                  className="w-2.5 rounded-t bg-[#7E22CE] transition-all group-hover:bg-[#6B21A8]"
+                  style={{ height: `${Math.max(4, Math.round((d.sales / max) * 100))}%` }}
+                />
+                <div
+                  title={`Purchases (${d.label}): ₹${formatINR(d.purchases, 0)}`}
+                  className="w-2.5 rounded-t bg-[#E5B869] transition-all group-hover:bg-[#D4A14B]"
+                  style={{ height: `${Math.max(4, Math.round((d.purchases / max) * 100))}%` }}
+                />
+              </div>
+              <span className="text-[10px] font-medium text-muted">{d.label}</span>
+            </button>
+          );
+        })}
       </div>
       <div className="flex justify-center gap-4 text-[11px] text-muted">
-        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-blue-600" />Sales</span>
-        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Purchases</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#7E22CE]" />Sales</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#E5B869]" />Purchases</span>
       </div>
     </div>
   );

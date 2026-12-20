@@ -1,25 +1,48 @@
 @import "tailwindcss";
 
+/* Vol. 3 Theme #47: Plum & Champagne (Radial Spotlight) */
+:root {
+  --t-sidebar: #23112B;
+  --t-kpi: #331A3F;
+  --t-canvas: #FAF7FB;
+  --t-card: #FFFFFF;
+  --t-primary: #6D28D9;
+  --t-accent: #E5B869;
+  --t-success: #047857;
+  --t-warning: #B45309;
+  --t-danger: #BE123C;
+  --t-border: #EAE0EE;
+  --t-text: #23112B;
+  --t-muted: #523F5C;
+}
+
+.theme-surface {
+  background-color: var(--t-canvas);
+  background-image:
+    radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--t-accent) 26%, transparent), transparent 52%),
+    radial-gradient(circle at 86% 85%, color-mix(in srgb, var(--t-primary) 9%, transparent), transparent 55%);
+}
+
 @theme {
-  --color-navy: #0F172A;
-  --color-navy-soft: #1E293B;
-  --color-accent: #F59E0B;
-  --color-accent-hover: #D97706;
-  --color-primary: #2563EB;
-  --color-primary-hover: #1D4ED8;
-  --color-accent-link: #1D4ED8;
-  --color-bg: #F4F6FA;
+  --color-navy: #23112B;
+  --color-navy-soft: #331A3F;
+  --color-accent: #E5B869;
+  --color-accent-hover: #D4A14B;
+  --color-primary: #6D28D9;
+  --color-primary-hover: #5B21B6;
+  --color-accent-link: #5B21B6;
+  --color-bg: #FAF7FB;
   --color-surface: #FFFFFF;
-  --color-zebra: #F8FAFC;
-  --color-border: #E2E8F0;
-  --color-ink: #0F172A;
-  --color-muted: #64748B;
-  --color-success: #10B981;
-  --color-warning: #F59E0B;
-  --color-danger: #EF4444;
-  --color-info: #3B82F6;
-  --color-angalamman: #3B5BDB;
-  --color-bhagavathi: #0F8B8D;
+  --color-zebra: #F5EFF8;
+  --color-border: #EAE0EE;
+  --color-ink: #23112B;
+  --color-muted: #523F5C;
+  --color-success: #047857;
+  --color-warning: #B45309;
+  --color-danger: #BE123C;
+  --color-info: #5B21B6;
+  --color-angalamman: #6D28D9;
+  --color-bhagavathi: #047857;
 
   --font-sans: "Inter", "Noto Sans Tamil", system-ui, -apple-system, sans-serif;
 }

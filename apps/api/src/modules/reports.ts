@@ -129,9 +129,9 @@ export function reportRoutes(): Router {
         } else if (q.period === 'month') {
           startStr = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
         } else {
-          const fyStartYear = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-          startStr = `${fyStartYear}-04-01`;
-          endStr = `${fyStartYear + 1}-03-31`;
+          const y = now.getUTCFullYear();
+          startStr = `${y}-01-01`;
+          endStr = `${y}-12-31`;
         }
       }
 
@@ -174,15 +174,13 @@ export function reportRoutes(): Router {
 
       const series: { label: string; sales: number; purchases: number }[] = [];
       if (q.period === 'year' && !q.from && !q.to) {
-        const fyStartYear = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-        const months = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
-        for (let idx = 0; idx < 12; idx++) {
-          const m = (3 + idx) % 12;
-          const y = m >= 3 ? fyStartYear : fyStartYear + 1;
+        const y = now.getUTCFullYear();
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        for (let m = 0; m < 12; m++) {
           const ym = `${y}-${String(m + 1).padStart(2, '0')}`;
           const sSum = periodSalesBills.filter((b) => b.date.toISOString().slice(0, 7) === ym).reduce((a, b) => a.plus(b.total), new Decimal(0));
           const pSum = periodPurchBills.filter((b) => b.date.toISOString().slice(0, 7) === ym).reduce((a, b) => a.plus(b.total), new Decimal(0));
-          series.push({ label: months[idx]!, sales: Number(sSum.toFixed(2)), purchases: Number(pSum.toFixed(2)) });
+          series.push({ label: months[m]!, sales: Number(sSum.toFixed(2)), purchases: Number(pSum.toFixed(2)) });
         }
       } else if (q.period === 'month' && !q.from && !q.to) {
         const ym = now.toISOString().slice(0, 7);
@@ -212,7 +210,7 @@ export function reportRoutes(): Router {
           const key = dt.toISOString().slice(0, 10);
           const sSum = periodSalesBills.filter((b) => b.date.toISOString().slice(0, 10) === key).reduce((a, b) => a.plus(b.total), new Decimal(0));
           const pSum = periodPurchBills.filter((b) => b.date.toISOString().slice(0, 10) === key).reduce((a, b) => a.plus(b.total), new Decimal(0));
-          series.push({ label: key.slice(5), sales: Number(sSum.toFixed(2)), purchases: Number(pSum.toFixed(2)) });
+          series.push({ label: String(Number(key.slice(8, 10))), sales: Number(sSum.toFixed(2)), purchases: Number(pSum.toFixed(2)) });
         }
       }
 

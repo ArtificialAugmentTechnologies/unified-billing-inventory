@@ -28,10 +28,10 @@ import type { CompanyProfileDto, ItemDto, LedgerDto, MeDto } from '../lib/types'
 import { Button, ConnectionBadge, Input, Modal } from './ui';
 
 const sideLinkCls = ({ isActive }: { isActive: boolean }) =>
-  `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+  `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
     isActive
-      ? 'bg-accent text-slate-950 font-semibold shadow-sm'
-      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+      ? 'bg-gradient-to-r from-[#E5B869] to-[#F3D28F] text-[#23112B] font-semibold shadow-sm'
+      : 'text-purple-100/80 hover:bg-white/10 hover:text-white'
   }`;
 
 export function AppShell({ me }: { me: MeDto }) {
@@ -178,8 +178,14 @@ export function AppShell({ me }: { me: MeDto }) {
 
   return (
     <div className="h-dvh overflow-hidden flex bg-bg text-ink">
-      {/* Left Sidebar (matching reference design) */}
-      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between bg-navy text-white border-r border-slate-800">
+      {/* Left Sidebar (Velvet Plum & Champagne Spotlight) */}
+      <aside
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 15% 8%, rgba(229, 184, 105, 0.16), transparent 48%), linear-gradient(180deg, #23112B 0%, #190B20 100%)',
+        }}
+        className="hidden lg:flex w-60 shrink-0 flex-col justify-between bg-navy text-white border-r border-white/10"
+      >
         <div className="p-4 space-y-5">
           <Link to="/" className="flex items-center gap-2.5 px-1">
             <div className="sidebar-logo-flip h-9 w-9 shrink-0 overflow-hidden rounded-full border border-amber-400/50 bg-[#050a14] shadow-sm">
@@ -238,9 +244,9 @@ export function AppShell({ me }: { me: MeDto }) {
         </div>
 
         <div className="p-4">
-          <div className="rounded-xl border border-amber-400/20 bg-slate-800/70 p-3 text-center">
-            <div className="text-xs font-semibold text-amber-300">Two Companies · One Platform</div>
-            <div className="mt-0.5 text-[11px] text-slate-400">
+          <div className="rounded-xl border border-accent/25 bg-navy-soft/90 p-3 text-center">
+            <div className="text-xs font-semibold text-accent">Two Companies · One Platform</div>
+            <div className="mt-0.5 text-[11px] text-slate-300">
               {me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman Fittings' : 'Bhagavathi Fittings'}
             </div>
           </div>
@@ -248,7 +254,7 @@ export function AppShell({ me }: { me: MeDto }) {
       </aside>
 
       {/* Main Column */}
-      <div className="flex flex-1 flex-col min-w-0 h-dvh overflow-y-auto">
+      <div className="theme-surface flex flex-1 flex-col min-w-0 h-dvh overflow-y-auto">
         {/* Top Bar */}
         <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
           <div className="flex items-center justify-between gap-3 px-4 py-2.5 md:px-6">
