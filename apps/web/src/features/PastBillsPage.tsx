@@ -6,7 +6,7 @@ import { Archive, Printer } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { getCachedLedgers, syncLedgersCache } from '../lib/cache';
 import type { LedgerDto, MeDto } from '../lib/types';
-import { Badge, Button, Card, Input, Select } from '../components/ui';
+import { Badge, Button, Input, Select } from '../components/ui';
 
 interface FySummary {
   id: string;
@@ -279,5 +279,3 @@ export function PastBillsPage() {
     </div>
   );
 }
-
-export { Card };
