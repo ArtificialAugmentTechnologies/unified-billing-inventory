@@ -52,6 +52,7 @@ export interface LedgerDto {
   isActive: boolean;
   hasTransactions: boolean;
   openingBalance: { amount: string; type: 'DR' | 'CR' };
+  currentBalance?: { amount: string; type: 'DR' | 'CR' };
   updatedAt: string;
 }
 

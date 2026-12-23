@@ -1,3 +1,4 @@
+// # Root React Router & Lazy-Loaded Feature Routes (Auth -> Company Select -> AppShell)
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';

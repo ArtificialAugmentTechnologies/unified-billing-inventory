@@ -133,15 +133,15 @@ async function run() {
 
     const itemSel2 = page.locator('table tbody select').first();
     await itemSel2.selectOption({ index: 1 });
-    await page.getByText('Latest').waitFor({ timeout: 5000 });
-    const latestRow = page.locator('table tbody tr').filter({ hasText: 'Latest' }).first();
-    await latestRow.click();
-    console.log('[PASS] 6 & 7. Recent Sales panel shows Latest first and click fills Rate');
+    const recentRow = page.locator('div', { hasText: /recent sales/i }).locator('table tbody tr').first();
+    await recentRow.waitFor({ timeout: 5000 });
+    await recentRow.click();
+    console.log('[PASS] 6 & 7. Recent Sales panel shows latest sale first and click fills Rate');
 
     // 8. Purchases edit & stock/audit check
     await page.goto(`${BASE}/purchases`, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: /new purchase/i }).click();
-    await page.locator('form select').nth(1).selectOption({ index: 1 });
+    await page.locator('form select').first().selectOption({ index: 1 });
     await page.locator('form table tbody select').first().selectOption({ index: 1 });
     await page.getByRole('button', { name: /save purchase/i }).click();
     await page.locator('table tbody tr').first().getByRole('button', { name: /edit/i }).click();

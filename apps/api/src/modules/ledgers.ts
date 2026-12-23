@@ -11,6 +11,7 @@ import { writeAudit } from '../services/audit';
 import { buildWorkbook, pick, readSheet } from '../services/excel';
 import type { SheetRow } from '../services/excel';
 import { currentFinancialYear } from '../services/financialYear';
+import { getPartyBalance } from '../services/ledgerBalance';
 import { renderBillsPdf, renderPartyStatementHtml } from '../services/pdf';
 import { PARTY_CATEGORIES_LIST } from './constants';
 
@@ -220,7 +221,16 @@ export function ledgerRoutes(): Router {
           include: { openingBalances: true },
         }),
       ]);
-      res.json({ items: rows.map((l) => toDto(l, fy.id)), total, page: q.page, pageSize: q.pageSize });
+      const items = await Promise.all(
+        rows.map(async (l) => {
+          const bal = await getPartyBalance(db, l.id);
+          return {
+            ...toDto(l, fy.id),
+            currentBalance: { amount: bal.amount, type: bal.type },
+          };
+        }),
+      );
+      res.json({ items, total, page: q.page, pageSize: q.pageSize });
     },
   });
 

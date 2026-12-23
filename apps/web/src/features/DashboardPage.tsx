@@ -119,21 +119,26 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-4">
-      {/* Welcome Banner (company-specific background) */}
+      {/* Welcome Banner (Version 3: #28104F -> #1F234B -> #12213F) */}
       <div
-        className="relative overflow-hidden rounded-2xl bg-slate-900 bg-cover bg-right p-5 text-white shadow-sm"
+        className="relative overflow-hidden rounded-2xl bg-[#28104F] bg-cover bg-right p-5 text-white shadow-sm"
         style={{ backgroundImage: `url('${bannerImg}')` }}
       >
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#1E1B3A]/95 via-[#1E1B3A]/60 to-transparent" />
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: 'linear-gradient(115deg, rgba(40,16,79,0.95) 0%, rgba(31,35,75,0.82) 52%, rgba(18,33,63,0.45) 100%)',
+          }}
+        />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl font-bold tracking-tight">{t('dashboard.welcome')}</h1>
-            <p className="mt-0.5 text-xs text-slate-300">
+            <p className="mt-0.5 text-xs text-purple-100/80">
               {me?.selectedCompany === 'BHAGAVATHI' ? 'Sri Bhagavathi Fittings' : 'Sri Angalamman Fittings'} · {formatDate(new Date())}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Link to="/reports">
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-300">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#E1C07B] px-3.5 py-1.5 text-xs font-semibold text-[#28104F] hover:bg-[#edd298]">
                   <BarChart3 className="h-3.5 w-3.5" /> {t('dashboard.viewReports')} <ArrowRight className="h-3.5 w-3.5" />
                 </span>
               </Link>
@@ -147,49 +152,49 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* 5 Luxury Velvet Plum KPI Cards with Subtle Accent Glow */}
+      {/* 5 Version 3 Mixed Royal Purple / Indigo / Gold KPI Cards */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {[
           {
             label: t('dashboard.totalSales'),
             value: `₹ ${formatINR(d?.totalSales ?? '0', 0)}`,
             icon: IndianRupee,
-            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(229, 184, 105, 0.28), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-            iconCls: 'bg-[#E5B869]/20 text-[#F3D28F] ring-1 ring-[#E5B869]/35',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 192, 123, 0.28), transparent 60%), linear-gradient(135deg, #381B68 0%, #3E1F63 100%)',
+            iconCls: 'bg-[#E1C07B]/20 text-[#F0D9A3] ring-1 ring-[#E1C07B]/40',
           },
           {
             label: t('dashboard.totalPurchases'),
             value: `₹ ${formatINR(d?.totalPurchases ?? '0', 0)}`,
             icon: ShoppingCart,
-            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(16, 185, 129, 0.24), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-            iconCls: 'bg-[#059669]/25 text-emerald-300 ring-1 ring-emerald-400/35',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(5, 150, 105, 0.26), transparent 60%), linear-gradient(135deg, #28104F 0%, #1F234B 100%)',
+            iconCls: 'bg-[#059669]/25 text-emerald-300 ring-1 ring-emerald-400/40',
           },
           {
             label: t('dashboard.inventoryValue'),
             value: `₹ ${formatINR(d?.inventoryValue ?? '0', 0)}`,
             icon: Package,
-            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(168, 85, 247, 0.28), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-            iconCls: 'bg-[#7E22CE]/35 text-purple-200 ring-1 ring-purple-400/35',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(132, 96, 184, 0.34), transparent 60%), linear-gradient(135deg, #381B68 0%, #572F95 100%)',
+            iconCls: 'bg-[#8460B8]/30 text-purple-200 ring-1 ring-purple-300/40',
           },
           {
             label: t('dashboard.outstanding'),
             value: `₹ ${formatINR(d?.receivables ?? '0', 0)}`,
             icon: Clock,
-            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(245, 158, 11, 0.25), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-            iconCls: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/35',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 192, 123, 0.26), transparent 60%), linear-gradient(135deg, #381B68 0%, #4A3528 100%)',
+            iconCls: 'bg-[#E1C07B]/20 text-[#F0D9A3] ring-1 ring-[#E1C07B]/40',
           },
           {
             label: t('dashboard.todayTxns'),
             value: String(d?.todayTransactions ?? 0),
             icon: CalendarCheck,
-            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 29, 72, 0.25), transparent 60%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-            iconCls: 'bg-[#E11D48]/25 text-rose-300 ring-1 ring-rose-400/35',
+            glowStyle: 'radial-gradient(circle at 92% 18%, rgba(132, 96, 184, 0.28), transparent 60%), linear-gradient(135deg, #28104F 0%, #12213F 100%)',
+            iconCls: 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-300/40',
           },
         ].map((k) => (
           <div
             key={k.label}
             style={{ backgroundImage: k.glowStyle }}
-            className="flex items-center justify-between gap-3 rounded-xl border border-[#4A265A] p-4 text-white shadow-md"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-[#572F95]/40 p-4 text-white shadow-md"
           >
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-purple-200/80 truncate">{k.label}</div>
@@ -274,8 +279,8 @@ export function DashboardPage() {
               </span>
             </div>
             <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-zebra">
-              <div className="bg-[#7E22CE] transition-all" style={{ width: `${cashPct}%` }} />
-              <div className="bg-[#E5B869] transition-all" style={{ width: `${cashCreditSum > 0 ? 100 - cashPct : 0}%` }} />
+              <div className="bg-[#572F95] transition-all" style={{ width: `${cashPct}%` }} />
+              <div className="bg-[#E1C07B] transition-all" style={{ width: `${cashCreditSum > 0 ? 100 - cashPct : 0}%` }} />
             </div>
           </div>
         </Card>
@@ -296,13 +301,13 @@ export function DashboardPage() {
               title="Click to view stock items breakdown"
               className="relative flex h-28 w-28 shrink-0 items-center justify-center rounded-full shadow-sm transition-transform hover:scale-105 cursor-pointer"
               style={{
-                background: `conic-gradient(#7E22CE 0% ${inPct}%, #E5B869 ${inPct}% ${inPct + lowPct}%, #BE123C ${inPct + lowPct}% 100%)`,
+                background: `conic-gradient(#572F95 0% ${inPct}%, #E1C07B ${inPct}% ${inPct + lowPct}%, #BE123C ${inPct + lowPct}% 100%)`,
               }}
             >
               <div className="flex h-[74px] w-[74px] flex-col items-center justify-center rounded-full bg-surface shadow-inner">
                 <span
                   className={`text-lg font-extrabold tabular-nums ${
-                    stockTab === 'inStock' ? 'text-[#6D28D9]' : stockTab === 'lowStock' ? 'text-[#B45309]' : 'text-[#BE123C]'
+                    stockTab === 'inStock' ? 'text-[#572F95]' : stockTab === 'lowStock' ? 'text-[#B78D33]' : 'text-[#BE123C]'
                   }`}
                 >
                   {stockTab === 'inStock' ? inPct : stockTab === 'lowStock' ? lowPct : outPct}%
@@ -320,7 +325,7 @@ export function DashboardPage() {
                   stockTab === 'inStock' ? 'bg-primary/10 font-semibold' : 'hover:bg-zebra'
                 }`}
               >
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#7E22CE]" />In Stock</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#572F95]" />In Stock</span>
                 <b className="tabular-nums">{stock.inStock} ({inPct}%)</b>
               </button>
               <button
@@ -330,7 +335,7 @@ export function DashboardPage() {
                   stockTab === 'lowStock' ? 'bg-warning/10 font-semibold' : 'hover:bg-zebra'
                 }`}
               >
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#E5B869]" />Low Stock</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#E1C07B]" />Low Stock</span>
                 <b className="tabular-nums">{stock.lowStock} ({lowPct}%)</b>
               </button>
               <button
@@ -354,64 +359,64 @@ export function DashboardPage() {
                 label: t('dashboard.newBill'),
                 to: '/sales?new=1',
                 icon: Plus,
-                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(229, 184, 105, 0.30), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-                iconWrap: 'bg-[#E5B869]/20 text-[#F3D28F] ring-1 ring-[#E5B869]/40',
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 192, 123, 0.28), transparent 62%), linear-gradient(135deg, #381B68 0%, #4A3528 100%)',
+                iconWrap: 'bg-[#E1C07B]/20 text-[#F0D9A3] ring-1 ring-[#E1C07B]/40',
               },
               {
                 label: t('dashboard.createLedger'),
                 to: '/ledgers/new',
                 icon: BookOpen,
-                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(168, 85, 247, 0.28), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-                iconWrap: 'bg-[#7E22CE]/35 text-purple-200 ring-1 ring-purple-400/40',
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(132, 96, 184, 0.30), transparent 62%), linear-gradient(135deg, #381B68 0%, #3E1F63 100%)',
+                iconWrap: 'bg-[#8460B8]/30 text-purple-200 ring-1 ring-purple-300/40',
               },
               {
                 label: t('dashboard.addItem'),
                 to: '/items?new=1',
                 icon: Package,
-                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(16, 185, 129, 0.24), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(5, 150, 105, 0.25), transparent 62%), linear-gradient(135deg, #28104F 0%, #1F234B 100%)',
                 iconWrap: 'bg-[#059669]/25 text-emerald-300 ring-1 ring-emerald-400/40',
               },
               {
                 label: t('dashboard.addPurchase'),
                 to: '/purchases?new=1',
                 icon: ShoppingCart,
-                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(245, 158, 11, 0.24), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-                iconWrap: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40',
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 192, 123, 0.26), transparent 62%), linear-gradient(135deg, #381B68 0%, #4A3528 100%)',
+                iconWrap: 'bg-[#E1C07B]/20 text-[#F0D9A3] ring-1 ring-[#E1C07B]/40',
               },
               {
                 label: t('dashboard.viewReports'),
                 to: '/reports',
                 icon: BarChart3,
-                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(56, 189, 248, 0.22), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-                iconWrap: 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40',
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(56, 189, 248, 0.22), transparent 62%), linear-gradient(135deg, #28104F 0%, #12213F 100%)',
+                iconWrap: 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-300/40',
               },
               {
                 label: t('dashboard.lowStock'),
                 to: '/inventory?low=1',
                 icon: AlertTriangle,
-                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 29, 72, 0.26), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-                iconWrap: 'bg-[#E11D48]/25 text-rose-300 ring-1 ring-rose-400/40',
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 192, 123, 0.24), transparent 62%), linear-gradient(135deg, #381B68 0%, #4A3528 100%)',
+                iconWrap: 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-300/40',
               },
               {
                 label: 'Vouchers',
                 to: '/vouchers',
                 icon: Receipt,
-                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(20, 184, 166, 0.24), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-                iconWrap: 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-400/40',
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(20, 184, 166, 0.24), transparent 62%), linear-gradient(135deg, #28104F 0%, #1F234B 100%)',
+                iconWrap: 'bg-teal-400/20 text-teal-200 ring-1 ring-teal-300/40',
               },
               {
                 label: 'Past Bills',
                 to: '/past-bills',
                 icon: Archive,
-                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(229, 184, 105, 0.24), transparent 62%), linear-gradient(135deg, #23112B 0%, #331A3F 100%)',
-                iconWrap: 'bg-[#E5B869]/20 text-[#F3D28F] ring-1 ring-[#E5B869]/40',
+                glowStyle: 'radial-gradient(circle at 92% 18%, rgba(225, 192, 123, 0.25), transparent 62%), linear-gradient(135deg, #381B68 0%, #3E1F63 100%)',
+                iconWrap: 'bg-[#E1C07B]/20 text-[#F0D9A3] ring-1 ring-[#E1C07B]/40',
               },
             ].map((a) => (
               <Link
                 key={a.label}
                 to={a.to}
                 style={{ backgroundImage: a.glowStyle }}
-                className="flex items-center gap-2.5 rounded-xl border border-[#4A265A] px-3 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-110"
+                className="flex items-center gap-2.5 rounded-xl border border-[#572F95]/40 px-3 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-110"
               >
                 <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${a.iconWrap}`}>
                   <a.icon className="h-3.5 w-3.5" />
@@ -575,9 +580,9 @@ function MiniBarChart({ data }: { data: { label: string; sales: number; purchase
           <>
             <span className="font-semibold text-ink">{activeItem.label}</span>
             <span className="tabular-nums">
-              <span className="font-semibold text-[#7E22CE]">Sales: ₹{formatINR(activeItem.sales, 0)}</span>
+              <span className="font-semibold text-[#572F95]">Sales: ₹{formatINR(activeItem.sales, 0)}</span>
               <span className="mx-1.5 text-muted">·</span>
-              <span className="font-semibold text-[#B45309]">Purchases: ₹{formatINR(activeItem.purchases, 0)}</span>
+              <span className="font-semibold text-[#B78D33]">Purchases: ₹{formatINR(activeItem.purchases, 0)}</span>
             </span>
           </>
         ) : (
@@ -601,12 +606,12 @@ function MiniBarChart({ data }: { data: { label: string; sales: number; purchase
               <div className="flex w-full flex-1 items-end justify-center gap-0.5">
                 <div
                   title={`Sales (${d.label}): ₹${formatINR(d.sales, 0)}`}
-                  className="w-2.5 rounded-t bg-[#7E22CE] transition-all group-hover:bg-[#6B21A8]"
+                  className="w-2.5 rounded-t bg-[#572F95] transition-all group-hover:bg-[#28104F]"
                   style={{ height: `${Math.max(4, Math.round((d.sales / max) * 100))}%` }}
                 />
                 <div
                   title={`Purchases (${d.label}): ₹${formatINR(d.purchases, 0)}`}
-                  className="w-2.5 rounded-t bg-[#E5B869] transition-all group-hover:bg-[#D4A14B]"
+                  className="w-2.5 rounded-t bg-[#E1C07B] transition-all group-hover:bg-[#B78D33]"
                   style={{ height: `${Math.max(4, Math.round((d.purchases / max) * 100))}%` }}
                 />
               </div>
@@ -616,8 +621,8 @@ function MiniBarChart({ data }: { data: { label: string; sales: number; purchase
         })}
       </div>
       <div className="flex justify-center gap-4 text-[11px] text-muted">
-        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#7E22CE]" />Sales</span>
-        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#E5B869]" />Purchases</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#572F95]" />Sales</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#E1C07B]" />Purchases</span>
       </div>
     </div>
   );

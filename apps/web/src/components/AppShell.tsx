@@ -9,6 +9,7 @@ import {
   BookOpen,
   Boxes,
   Building2,
+  ChevronLeft,
   Factory,
   FileSpreadsheet,
   KeyRound,
@@ -27,11 +28,11 @@ import { setUiLanguage } from '../i18n';
 import type { CompanyProfileDto, ItemDto, LedgerDto, MeDto } from '../lib/types';
 import { Button, ConnectionBadge, Input, Modal } from './ui';
 
-const sideLinkCls = ({ isActive }: { isActive: boolean }) =>
-  `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
+const sideLinkCls = (collapsed: boolean) => ({ isActive }: { isActive: boolean }) =>
+  `group flex items-center ${collapsed ? 'justify-center px-2' : 'gap-2.5 px-3'} rounded-lg py-2 text-sm font-medium transition-all duration-200 ${
     isActive
-      ? 'bg-gradient-to-r from-[#E5B869] to-[#F3D28F] text-[#23112B] font-semibold shadow-sm'
-      : 'text-purple-100/80 hover:bg-white/10 hover:text-white'
+      ? 'bg-gradient-to-r from-[#E1C07B] to-[#F0D9A3] text-[#28104F] font-semibold shadow-sm'
+      : 'text-purple-100/85 hover:bg-white/10 hover:text-white'
   }`;
 
 export function AppShell({ me }: { me: MeDto }) {
@@ -39,6 +40,24 @@ export function AppShell({ me }: { me: MeDto }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [pwOpen, setPwOpen] = React.useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => {
+    try {
+      return localStorage.getItem('ubi_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('ubi_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [quickSearch, setQuickSearch] = React.useState('');
   const [searchFocused, setSearchFocused] = React.useState(false);
   const [cachedItems, setCachedItems] = React.useState<ItemDto[]>([]);
@@ -178,78 +197,95 @@ export function AppShell({ me }: { me: MeDto }) {
 
   return (
     <div className="h-dvh overflow-hidden flex bg-bg text-ink">
-      {/* Left Sidebar (Velvet Plum & Champagne Spotlight) */}
+      {/* Left Sidebar (Version 3: Deep Royal Purple #28104F + Gold Glow, Collapsible) */}
       <aside
         style={{
           backgroundImage:
-            'radial-gradient(circle at 15% 8%, rgba(229, 184, 105, 0.16), transparent 48%), linear-gradient(180deg, #23112B 0%, #190B20 100%)',
+            'radial-gradient(circle at 15% 8%, rgba(225, 192, 123, 0.16), transparent 48%), linear-gradient(180deg, #28104F 0%, #1B0A38 100%)',
         }}
-        className="hidden lg:flex w-60 shrink-0 flex-col justify-between bg-navy text-white border-r border-white/10"
+        className={`hidden lg:flex shrink-0 flex-col justify-between bg-navy text-white border-r border-white/10 transition-[width] duration-300 ease-in-out overflow-hidden ${
+          sidebarCollapsed ? 'w-[74px]' : 'w-60'
+        }`}
       >
-        <div className="p-4 space-y-5">
-          <Link to="/" className="flex items-center gap-2.5 px-1">
-            <div className="sidebar-logo-flip h-9 w-9 shrink-0 overflow-hidden rounded-full border border-amber-400/50 bg-[#050a14] shadow-sm">
-              <img
-                src="/sbf-logo.jpg"
-                alt="Company Logo"
-                className="h-full w-full scale-105 object-cover mix-blend-lighten"
-              />
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-bold leading-tight text-white">
-                {me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman' : 'Bhagavathi'}
+        <div className={`${sidebarCollapsed ? 'p-2.5' : 'p-4'} space-y-4 transition-all duration-300`}>
+          <div className={`flex items-center ${sidebarCollapsed ? 'flex-col gap-2' : 'justify-between gap-2 px-1'}`}>
+            <Link to="/" className="flex min-w-0 items-center gap-2.5">
+              <div className="sidebar-logo-flip h-9 w-9 shrink-0 overflow-hidden rounded-full border border-amber-400/50 bg-[#050a14] shadow-sm">
+                <img
+                  src="/sbf-logo.jpg"
+                  alt="Company Logo"
+                  className="h-full w-full scale-105 object-cover mix-blend-lighten"
+                />
               </div>
-              <div className="text-[11px] text-amber-300/80">Billing &amp; Inventory</div>
-            </div>
-          </Link>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-bold leading-tight text-white">
+                    {me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman' : 'Bhagavathi'}
+                  </div>
+                  <div className="text-[11px] text-amber-300/80">Billing &amp; Inventory</div>
+                </div>
+              )}
+            </Link>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-purple-200 transition-all duration-200 hover:bg-white/15 hover:text-accent cursor-pointer"
+            >
+              <ChevronLeft
+                className={`h-4 w-4 transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </div>
 
           <nav className="space-y-1" aria-label="Main">
-            <NavLink to="/" end className={sideLinkCls}>
-              <LayoutDashboard className="h-4 w-4" /> {t('nav.dashboard')}
-            </NavLink>
-            <NavLink to="/sales" className={sideLinkCls}>
-              <Receipt className="h-4 w-4" /> {t('nav.sales')}
-            </NavLink>
-            <NavLink to="/purchases" className={sideLinkCls}>
-              <ShoppingCart className="h-4 w-4" /> {t('nav.purchases')}
-            </NavLink>
-            <NavLink to="/inventory" className={sideLinkCls}>
-              <Boxes className="h-4 w-4" /> {t('nav.inventory')}
-            </NavLink>
-            <NavLink to="/production" className={sideLinkCls}>
-              <Factory className="h-4 w-4" /> {t('nav.production')}
-            </NavLink>
-            <NavLink to="/items" className={sideLinkCls}>
-              <Package className="h-4 w-4" /> {t('nav.items')}
-            </NavLink>
-            <NavLink to="/ledgers" className={sideLinkCls}>
-              <Users className="h-4 w-4" /> {t('nav.ledgers')}
-            </NavLink>
-            <NavLink to="/vouchers" className={sideLinkCls}>
-              <BookOpen className="h-4 w-4" /> {t('nav.vouchers')}
-            </NavLink>
-            <NavLink to="/reports" className={sideLinkCls}>
-              <BarChart3 className="h-4 w-4" /> {t('nav.reports')}
-            </NavLink>
-            <NavLink to="/past-bills" className={sideLinkCls}>
-              <Archive className="h-4 w-4" /> Past Bills
-            </NavLink>
-            <NavLink to="/reminders" className={sideLinkCls}>
-              <BellRing className="h-4 w-4" /> {t('nav.reminders')}
-            </NavLink>
-            <NavLink to="/more/company" className={sideLinkCls}>
-              <Settings className="h-4 w-4" /> {t('nav.settings')}
-            </NavLink>
+            {(
+              [
+                { to: '/', label: t('nav.dashboard'), icon: LayoutDashboard, end: true },
+                { to: '/sales', label: t('nav.sales'), icon: Receipt },
+                { to: '/purchases', label: t('nav.purchases'), icon: ShoppingCart },
+                { to: '/inventory', label: t('nav.inventory'), icon: Boxes },
+                { to: '/production', label: t('nav.production'), icon: Factory },
+                { to: '/items', label: t('nav.items'), icon: Package },
+                { to: '/ledgers', label: t('nav.ledgers'), icon: Users },
+                { to: '/vouchers', label: t('nav.vouchers'), icon: BookOpen },
+                { to: '/reports', label: t('nav.reports'), icon: BarChart3 },
+                { to: '/past-bills', label: 'Past Bills', icon: Archive },
+                { to: '/reminders', label: t('nav.reminders'), icon: BellRing },
+                { to: '/more/company', label: t('nav.settings'), icon: Settings },
+              ] as const
+            ).map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={'end' in item ? item.end : false}
+                title={sidebarCollapsed ? item.label : undefined}
+                className={sideLinkCls(sidebarCollapsed)}
+              >
+                <item.icon className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+              </NavLink>
+            ))}
           </nav>
         </div>
 
-        <div className="p-4">
-          <div className="rounded-xl border border-accent/25 bg-navy-soft/90 p-3 text-center">
-            <div className="text-xs font-semibold text-accent">Two Companies · One Platform</div>
-            <div className="mt-0.5 text-[11px] text-slate-300">
-              {me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman Fittings' : 'Bhagavathi Fittings'}
+        <div className={sidebarCollapsed ? 'p-2.5' : 'p-4'}>
+          {sidebarCollapsed ? (
+            <div
+              title={`Two Companies · One Platform — ${me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman Fittings' : 'Bhagavathi Fittings'}`}
+              className="flex h-10 items-center justify-center rounded-xl border border-accent/25 bg-navy-soft/90 text-xs font-bold text-accent"
+            >
+              {me.selectedCompany === 'ANGALAMMAN' ? 'AF' : 'BF'}
             </div>
-          </div>
+          ) : (
+            <div className="rounded-xl border border-accent/25 bg-navy-soft/90 p-3 text-center">
+              <div className="text-xs font-semibold text-accent">Two Companies · One Platform</div>
+              <div className="mt-0.5 text-[11px] text-slate-300">
+                {me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman Fittings' : 'Bhagavathi Fittings'}
+              </div>
+            </div>
+          )}
         </div>
       </aside>
 

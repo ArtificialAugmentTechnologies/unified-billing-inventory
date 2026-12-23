@@ -126,14 +126,25 @@ export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
       }),
       col.accessor('gstin', { header: 'GSTIN', cell: (i) => <span className="font-mono text-xs">{i.getValue() || '—'}</span> }),
       col.accessor('mobile', { header: 'Mobile', cell: (i) => <span className="tabular-nums">{i.getValue()}</span> }),
-      col.accessor('openingBalance', {
-        header: 'Opening Bal',
-        cell: (i) => {
-          const ob = i.getValue();
+      col.display({
+        id: 'balance',
+        header: 'Current Bal',
+        cell: ({ row }) => {
+          const l = row.original;
+          const bal = l.currentBalance ?? l.openingBalance;
+          const ob = l.openingBalance;
+          const hasOpening = Number(ob.amount) > 0;
           return (
-            <span className="tabular-nums font-medium">
-              ₹ {formatINR(ob.amount)} {ob.type}
-            </span>
+            <div>
+              <span className="tabular-nums font-semibold">
+                ₹ {formatINR(bal.amount)} {bal.type}
+              </span>
+              {hasOpening && (
+                <div className="text-[11px] tabular-nums text-muted">
+                  Opening: ₹ {formatINR(ob.amount)} {ob.type}
+                </div>
+              )}
+            </div>
           );
         },
       }),
@@ -182,7 +193,7 @@ export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
         <div>
           <h1 className="text-xl font-bold text-ink">Ledgers (Parties)</h1>
           <p className="text-xs text-muted">
-            {listQuery.data ? `${listQuery.data.total} ledger(s)` : 'Loading…'} · Names auto-converted to CAPITALS
+            {listQuery.data ? `${listQuery.data.total} ledger(s)` : 'Loading…'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

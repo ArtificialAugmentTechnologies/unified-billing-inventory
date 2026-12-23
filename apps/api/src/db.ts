@@ -1,3 +1,4 @@
+// # Dual-Company Prisma Registry: isolates ubi_system, ubi_angalamman, and ubi_bhagavathi clients
 import { PrismaClient as CompanyClient } from './generated/company';
 import { PrismaClient as SystemClient } from './generated/system';
 import type { CompanyCode } from '@ubi/shared';

@@ -1,48 +1,47 @@
 @import "tailwindcss";
 
-/* Vol. 3 Theme #47: Plum & Champagne (Radial Spotlight) */
+/* Unified Billing System — Version 3 Theme CSS (Royal Purple, Warm Cream & Champagne Gold) */
 :root {
-  --t-sidebar: #23112B;
-  --t-kpi: #331A3F;
-  --t-canvas: #FAF7FB;
-  --t-card: #FFFFFF;
-  --t-primary: #6D28D9;
-  --t-accent: #E5B869;
-  --t-success: #047857;
-  --t-warning: #B45309;
-  --t-danger: #BE123C;
-  --t-border: #EAE0EE;
-  --t-text: #23112B;
-  --t-muted: #523F5C;
+  --sidebar-bg: #28104F;
+  --canvas-bg: #F7F1E8;
+  --surface-card: #FFFFFF;
+  --brand-primary: #572F95;
+  --accent-gold: #E1C07B;
+  --gold-rich: #B78D33;
+  --lavender-soft: #F5F1FC;
+  --purple-medium: #8460B8;
+  --hero-navy: #28104F;
+  --kpi-base: #381B68;
+  --status-online: #059669;
 }
 
 .theme-surface {
-  background-color: var(--t-canvas);
+  background-color: var(--canvas-bg);
   background-image:
-    radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--t-accent) 26%, transparent), transparent 52%),
-    radial-gradient(circle at 86% 85%, color-mix(in srgb, var(--t-primary) 9%, transparent), transparent 55%);
+    radial-gradient(circle at 14% 10%, rgba(132, 96, 184, 0.14), transparent 46%),
+    radial-gradient(circle at 88% 16%, rgba(225, 192, 123, 0.24), transparent 50%);
 }
 
 @theme {
-  --color-navy: #23112B;
-  --color-navy-soft: #331A3F;
-  --color-accent: #E5B869;
-  --color-accent-hover: #D4A14B;
-  --color-primary: #6D28D9;
-  --color-primary-hover: #5B21B6;
-  --color-accent-link: #5B21B6;
-  --color-bg: #FAF7FB;
+  --color-navy: #28104F;
+  --color-navy-soft: #381B68;
+  --color-accent: #E1C07B;
+  --color-accent-hover: #B78D33;
+  --color-primary: #572F95;
+  --color-primary-hover: #28104F;
+  --color-accent-link: #572F95;
+  --color-bg: #F7F1E8;
   --color-surface: #FFFFFF;
-  --color-zebra: #F5EFF8;
-  --color-border: #EAE0EE;
-  --color-ink: #23112B;
-  --color-muted: #523F5C;
-  --color-success: #047857;
-  --color-warning: #B45309;
+  --color-zebra: #F5F1FC;
+  --color-border: #E8DDF2;
+  --color-ink: #28104F;
+  --color-muted: #5E4B75;
+  --color-success: #059669;
+  --color-warning: #B78D33;
   --color-danger: #BE123C;
-  --color-info: #5B21B6;
-  --color-angalamman: #6D28D9;
-  --color-bhagavathi: #047857;
+  --color-info: #572F95;
+  --color-angalamman: #572F95;
+  --color-bhagavathi: #059669;
 
   --font-sans: "Inter", "Noto Sans Tamil", system-ui, -apple-system, sans-serif;
 }
