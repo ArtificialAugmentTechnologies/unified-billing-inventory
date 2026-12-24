@@ -7,7 +7,7 @@ import type { MeDto } from './lib/types';
 import { AppShell } from './components/AppShell';
 import { LoginPage } from './features/LoginPage';
 import { CompanySelectPage } from './features/CompanySelectPage';
-import { DashboardPage } from './features/DashboardPage';
+import { HomePage } from './features/HomePage';
 
 const LedgersPage = React.lazy(() => import('./features/LedgersPage').then((m) => ({ default: m.LedgersPage })));
 const LedgerActivityPage = React.lazy(() => import('./features/LedgersPage').then((m) => ({ default: m.LedgerActivityPage })));
@@ -77,7 +77,7 @@ export function App() {
             }
           />
           <Route element={<RequireCompany />}>
-            <Route path="/" element={<DashboardPage />} />
+            <Route path="/" element={<HomePage />} />
             <Route path="/sales" element={<SalesPage />} />
             <Route path="/purchases" element={<PurchasesPage />} />
             <Route path="/inventory" element={<InventoryPage />} />

@@ -151,7 +151,7 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-navy/50 p-4 lg:pl-60"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-navy/50 p-4 lg:pl-[var(--sidebar-width,240px)] transition-[padding] duration-300"
       role="dialog"
       aria-modal="true"
       aria-label={title}

@@ -219,7 +219,7 @@ export function ReportsPage() {
                 <div className="mt-0.5 text-sm font-extrabold tabular-nums">
                   <span className="text-success">₹ {formatINR(paidNet.toFixed(2))}</span>
                   <span className="mx-1 text-muted">/</span>
-                  <span className="text-warning">₹ {formatINR(pendingNet.toFixed(2))}</span>
+                  <span className="text-danger">₹ {formatINR(pendingNet.toFixed(2))}</span>
                 </div>
               </div>
             </div>

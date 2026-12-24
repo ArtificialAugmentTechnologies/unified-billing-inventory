@@ -143,7 +143,7 @@ export function PastBillsPage() {
                 </div>
                 <div>
                   <div className="text-muted">Outstanding</div>
-                  <div className="font-semibold text-warning">₹ {formatINR(fy.totalOutstanding)}</div>
+                  <div className="font-semibold text-danger">₹ {formatINR(fy.totalOutstanding)}</div>
                 </div>
                 <div>
                   <div className="text-muted">Bills / Ledgers</div>
@@ -264,7 +264,7 @@ export function PastBillsPage() {
           </div>
           <div className="px-4 py-2.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
-            <div className="mt-0.5 text-lg font-extrabold tabular-nums text-warning">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
+            <div className="mt-0.5 text-lg font-extrabold tabular-nums text-danger">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
           </div>
           <div className="px-4 py-2.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>

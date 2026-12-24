@@ -199,7 +199,7 @@ export function CompanySelectPage() {
     try {
       await Promise.all([
         apiFetch(`/companies/${code}/select`, { method: 'POST' }),
-        new Promise((r) => setTimeout(r, 750)),
+        new Promise((r) => setTimeout(r, 550)),
       ]);
       await qc.invalidateQueries({ queryKey: ['me'] });
       await qc.invalidateQueries({ queryKey: ['company'] });
@@ -400,27 +400,24 @@ export function CompanySelectPage() {
         </section>
       </main>
 
-      {/* #20 Company-Specific Login / Enter Exit Transition */}
+      {/* Minimal Floating Loading Transition (no outer box, dimmed backdrop so bg art stays visible) */}
       {exiting && (
-        <div
-          className={`fixed inset-0 z-[60] flex items-center justify-center ${
-            exiting === 'ANGALAMMAN' ? 'exit-blue' : 'exit-weld'
-          }`}
-        >
-          <div className="text-center px-6 py-8 rounded-2xl bg-slate-950/70 border border-white/15 backdrop-blur-md shadow-2xl max-w-sm">
-            <div
-              className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-3 ${
-                exiting === 'ANGALAMMAN'
-                  ? 'bg-blue-500/25 text-blue-200 border border-blue-400/40'
-                  : 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
-              }`}
-            >
-              {exiting === 'ANGALAMMAN' ? 'High-Speed Showroom Warp' : 'Welding Arc Forge Launch'}
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#190B20]/60 backdrop-blur-[3px] animate-fade-up">
+          <div className="w-full max-w-xs px-6 text-center">
+            <div className="relative mx-auto mb-4 flex h-14 w-14 items-center justify-center">
+              <span className="absolute inset-0 rounded-full border-2 border-[#E1C07B]/20 border-t-[#E1C07B] animate-spin" />
+              <span className="absolute inset-1.5 rounded-full border border-[#8460B8]/45 border-b-[#E1C07B]/80 animate-[spin_1.6s_linear_infinite_reverse]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#E1C07B] shadow-[0_0_12px_#E1C07B]" />
             </div>
-            <h2 className="text-xl font-bold text-white">
+            <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-[#E1C07B]">
+              Loading Workspace…
+            </div>
+            <h2 className="mt-1 text-xl font-bold text-white drop-shadow">
               {exiting === 'ANGALAMMAN' ? 'Sri Angalamman Fittings' : 'Sri Bhagavathi Fittings'}
             </h2>
-           
+            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+              <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-[#572F95] via-[#E1C07B] to-[#572F95] animate-[pulse_1s_ease-in-out_infinite]" />
+            </div>
           </div>
         </div>
       )}

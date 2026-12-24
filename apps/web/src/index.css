@@ -1,27 +1,5 @@
 @import "tailwindcss";
 
-/* Unified Billing System — Version 3 Theme CSS (Royal Purple, Warm Cream & Champagne Gold) */
-:root {
-  --sidebar-bg: #28104F;
-  --canvas-bg: #F7F1E8;
-  --surface-card: #FFFFFF;
-  --brand-primary: #572F95;
-  --accent-gold: #E1C07B;
-  --gold-rich: #B78D33;
-  --lavender-soft: #F5F1FC;
-  --purple-medium: #8460B8;
-  --hero-navy: #28104F;
-  --kpi-base: #381B68;
-  --status-online: #059669;
-}
-
-.theme-surface {
-  background-color: var(--canvas-bg);
-  background-image:
-    radial-gradient(circle at 14% 10%, rgba(132, 96, 184, 0.14), transparent 46%),
-    radial-gradient(circle at 88% 16%, rgba(225, 192, 123, 0.24), transparent 50%);
-}
-
 @theme {
   --color-navy: #28104F;
   --color-navy-soft: #381B68;
@@ -43,7 +21,146 @@
   --color-angalamman: #572F95;
   --color-bhagavathi: #059669;
 
-  --font-sans: "Inter", "Noto Sans Tamil", system-ui, -apple-system, sans-serif;
+  --font-sans: "Bricolage Grotesque", "Noto Sans Tamil", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Unified Billing System — Multi-Version Theme CSS (placed AFTER @theme so V1/V2/V3 override every page) */
+:root,
+:root[data-theme='v3'] {
+  --sidebar-bg: radial-gradient(circle at 15% 8%, rgba(225, 192, 123, 0.16), transparent 48%), linear-gradient(180deg, #28104F 0%, #1B0A38 100%);
+  --sidebar-text: rgba(243, 232, 255, 0.88);
+  --sidebar-brand-title: #FFFFFF;
+  --sidebar-brand-sub: rgba(225, 192, 123, 0.88);
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-active-bg: linear-gradient(90deg, #E1C07B 0%, #F0D9A3 100%);
+  --sidebar-active-text: #28104F;
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.1);
+  --sidebar-hover-text: #FFFFFF;
+  --sidebar-toggle-bg: rgba(255, 255, 255, 0.08);
+  --sidebar-toggle-text: #E9D5FF;
+  --sidebar-footer-bg: rgba(56, 27, 104, 0.9);
+  --sidebar-footer-border: rgba(225, 192, 123, 0.28);
+  --sidebar-footer-title: #E1C07B;
+  --sidebar-footer-sub: #E2E8F0;
+  --canvas-bg: #F7F1E8;
+  --canvas-glow: radial-gradient(circle at 14% 10%, rgba(132, 96, 184, 0.14), transparent 46%), radial-gradient(circle at 88% 16%, rgba(225, 192, 123, 0.24), transparent 50%);
+  --color-navy: #28104F;
+  --color-navy-soft: #381B68;
+  --color-accent: #E1C07B;
+  --color-accent-hover: #B78D33;
+  --color-primary: #572F95;
+  --color-primary-hover: #28104F;
+  --color-accent-link: #572F95;
+  --color-bg: #F7F1E8;
+  --color-surface: #FFFFFF;
+  --color-zebra: #F5F1FC;
+  --color-border: #E8DDF2;
+  --color-ink: #28104F;
+  --color-muted: #5E4B75;
+  --color-success: #059669;
+  --color-warning: #B78D33;
+  --color-danger: #BE123C;
+  --color-info: #572F95;
+}
+
+:root[data-theme='v1'] {
+  --sidebar-bg: radial-gradient(circle at 15% 8%, rgba(229, 184, 105, 0.16), transparent 48%), linear-gradient(180deg, #23112B 0%, #190B20 100%);
+  --sidebar-text: rgba(243, 232, 255, 0.85);
+  --sidebar-brand-title: #FFFFFF;
+  --sidebar-brand-sub: rgba(229, 184, 105, 0.88);
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-active-bg: linear-gradient(90deg, #E5B869 0%, #F3D28F 100%);
+  --sidebar-active-text: #23112B;
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.1);
+  --sidebar-hover-text: #FFFFFF;
+  --sidebar-toggle-bg: rgba(255, 255, 255, 0.08);
+  --sidebar-toggle-text: #E9D5FF;
+  --sidebar-footer-bg: rgba(51, 26, 63, 0.9);
+  --sidebar-footer-border: rgba(229, 184, 105, 0.28);
+  --sidebar-footer-title: #E5B869;
+  --sidebar-footer-sub: #CBD5E1;
+  --canvas-bg: #FAF7FB;
+  --canvas-glow: radial-gradient(circle at 18% 12%, rgba(229, 184, 105, 0.26), transparent 52%), radial-gradient(circle at 86% 85%, rgba(126, 34, 206, 0.09), transparent 55%);
+  --color-navy: #23112B;
+  --color-navy-soft: #331A3F;
+  --color-accent: #E5B869;
+  --color-accent-hover: #D4A14B;
+  --color-primary: #6D28D9;
+  --color-primary-hover: #5B21B6;
+  --color-accent-link: #5B21B6;
+  --color-bg: #FAF7FB;
+  --color-surface: #FFFFFF;
+  --color-zebra: #F5EFF8;
+  --color-border: #EAE0EE;
+  --color-ink: #23112B;
+  --color-muted: #523F5C;
+  --color-success: #047857;
+  --color-warning: #B45309;
+  --color-danger: #BE123C;
+  --color-info: #6D28D9;
+}
+
+:root[data-theme='v2'] {
+  --sidebar-bg: linear-gradient(180deg, #FBF8FC 0%, #F4ECF8 100%);
+  --sidebar-text: #3B234A;
+  --sidebar-brand-title: #23112B;
+  --sidebar-brand-sub: #86198F;
+  --sidebar-border: #EAE0EE;
+  --sidebar-active-bg: linear-gradient(90deg, #6D28D9 0%, #86198F 100%);
+  --sidebar-active-text: #FFFFFF;
+  --sidebar-hover-bg: #EFE5F5;
+  --sidebar-hover-text: #23112B;
+  --sidebar-toggle-bg: #EFE5F5;
+  --sidebar-toggle-text: #523F5C;
+  --sidebar-footer-bg: #FFFFFF;
+  --sidebar-footer-border: #E5D6EE;
+  --sidebar-footer-title: #86198F;
+  --sidebar-footer-sub: #523F5C;
+  --canvas-bg: #FAF7FB;
+  --canvas-glow: radial-gradient(circle at 14% 12%, rgba(134, 25, 143, 0.08), transparent 48%), radial-gradient(circle at 88% 16%, rgba(109, 40, 217, 0.08), transparent 50%);
+  --color-navy: #3B1D4E;
+  --color-navy-soft: #52296B;
+  --color-accent: #E5B869;
+  --color-accent-hover: #D4A14B;
+  --color-primary: #86198F;
+  --color-primary-hover: #701A75;
+  --color-accent-link: #86198F;
+  --color-bg: #FAF7FB;
+  --color-surface: #FFFFFF;
+  --color-zebra: #F4ECF8;
+  --color-border: #E5D6EE;
+  --color-ink: #23112B;
+  --color-muted: #523F5C;
+  --color-success: #059669;
+  --color-warning: #D97706;
+  --color-danger: #E11D48;
+  --color-info: #86198F;
+}
+
+.theme-surface {
+  background-color: var(--canvas-bg);
+  background-image: var(--canvas-glow);
+}
+
+.ubs-sidebar {
+  background-image: var(--sidebar-bg);
+  border-color: var(--sidebar-border);
+  color: var(--sidebar-text);
+}
+
+.ubs-nav-link {
+  color: var(--sidebar-text);
+}
+.ubs-nav-link:hover {
+  background-color: var(--sidebar-hover-bg);
+  color: var(--sidebar-hover-text);
+}
+.ubs-nav-link-active {
+  background-image: var(--sidebar-active-bg);
+  color: var(--sidebar-active-text);
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(40, 16, 79, 0.14);
 }
 
 @keyframes floatSlow {

@@ -392,7 +392,7 @@ export function PurchasesPage() {
                   <td className="px-3 py-2 text-right tabular-nums font-medium text-success">₹ {formatINR(p.received ?? '0.00')}</td>
                   <td className="px-3 py-2 text-right tabular-nums font-medium">
                     {p.paymentStatus === 'OUTSTANDING' ? (
-                      <span className="text-warning">₹ {formatINR(p.pendingAmount ?? p.total)}</span>
+                      <span className="text-danger">₹ {formatINR(p.pendingAmount ?? p.total)}</span>
                     ) : (
                       <span className="text-muted">₹ 0.00</span>
                     )}
@@ -449,7 +449,7 @@ export function PurchasesPage() {
                 </div>
                 <div className="px-4 py-2.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
-                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-warning">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-danger">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
                 </div>
                 <div className="px-4 py-2.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
@@ -827,7 +827,7 @@ export function PurchasesPage() {
                   <div
                     className={`text-xl font-extrabold tabular-nums ${
                       Decimal.max(0, new Decimal(netTotal).minus(Number(paidAmount) || 0)).gt(0)
-                        ? 'text-warning'
+                        ? 'text-danger'
                         : 'text-success'
                     }`}
                   >

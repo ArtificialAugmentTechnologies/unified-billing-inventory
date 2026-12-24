@@ -12,8 +12,8 @@ import {
   ChevronLeft,
   Factory,
   FileSpreadsheet,
+  Home,
   KeyRound,
-  LayoutDashboard,
   LogOut,
   Package,
   Receipt,
@@ -29,10 +29,8 @@ import type { CompanyProfileDto, ItemDto, LedgerDto, MeDto } from '../lib/types'
 import { Button, ConnectionBadge, Input, Modal } from './ui';
 
 const sideLinkCls = (collapsed: boolean) => ({ isActive }: { isActive: boolean }) =>
-  `group flex items-center ${collapsed ? 'justify-center px-2' : 'gap-2.5 px-3'} rounded-lg py-2 text-sm font-medium transition-all duration-200 ${
-    isActive
-      ? 'bg-gradient-to-r from-[#E1C07B] to-[#F0D9A3] text-[#28104F] font-semibold shadow-sm'
-      : 'text-purple-100/85 hover:bg-white/10 hover:text-white'
+  `group relative flex items-center ${collapsed ? 'justify-center px-2' : 'gap-2.5 px-3'} rounded-lg py-2 text-sm font-medium transition-all duration-200 ${
+    isActive ? 'ubs-nav-link-active' : 'ubs-nav-link'
   }`;
 
 export function AppShell({ me }: { me: MeDto }) {
@@ -40,6 +38,15 @@ export function AppShell({ me }: { me: MeDto }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [pwOpen, setPwOpen] = React.useState(false);
+  const [uiTheme, setUiTheme] = React.useState<'v1' | 'v2' | 'v3'>(() => {
+    try {
+      const saved = localStorage.getItem('ubi_ui_theme');
+      if (saved === 'v1' || saved === 'v2' || saved === 'v3') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'v3';
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => {
     try {
       return localStorage.getItem('ubi_sidebar_collapsed') === '1';
@@ -47,6 +54,20 @@ export function AppShell({ me }: { me: MeDto }) {
       return false;
     }
   });
+  React.useEffect(() => {
+    document.documentElement.style.setProperty('--sidebar-width', sidebarCollapsed ? '74px' : '240px');
+  }, [sidebarCollapsed]);
+
+  React.useEffect(() => {
+    document.documentElement.setAttribute('data-theme', uiTheme);
+    try {
+      localStorage.setItem('ubi_ui_theme', uiTheme);
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new CustomEvent('ubi-theme-change', { detail: uiTheme }));
+  }, [uiTheme]);
+
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
       const next = !prev;
@@ -197,13 +218,9 @@ export function AppShell({ me }: { me: MeDto }) {
 
   return (
     <div className="h-dvh overflow-hidden flex bg-bg text-ink">
-      {/* Left Sidebar (Version 3: Deep Royal Purple #28104F + Gold Glow, Collapsible) */}
+      {/* Left Sidebar (Multi-Theme V1 / V2 / V3, Collapsible) */}
       <aside
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at 15% 8%, rgba(225, 192, 123, 0.16), transparent 48%), linear-gradient(180deg, #28104F 0%, #1B0A38 100%)',
-        }}
-        className={`hidden lg:flex shrink-0 flex-col justify-between bg-navy text-white border-r border-white/10 transition-[width] duration-300 ease-in-out overflow-hidden ${
+        className={`ubs-sidebar hidden lg:flex shrink-0 flex-col justify-between border-r transition-[width] duration-300 ease-in-out overflow-visible z-40 ${
           sidebarCollapsed ? 'w-[74px]' : 'w-60'
         }`}
       >
@@ -219,10 +236,12 @@ export function AppShell({ me }: { me: MeDto }) {
               </div>
               {!sidebarCollapsed && (
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-bold leading-tight text-white">
+                  <div className="truncate text-sm font-bold leading-tight" style={{ color: 'var(--sidebar-brand-title)' }}>
                     {me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman' : 'Bhagavathi'}
                   </div>
-                  <div className="text-[11px] text-amber-300/80">Billing &amp; Inventory</div>
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--sidebar-brand-sub)' }}>
+                    Billing &amp; Inventory
+                  </div>
                 </div>
               )}
             </Link>
@@ -231,7 +250,8 @@ export function AppShell({ me }: { me: MeDto }) {
               onClick={toggleSidebar}
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-purple-200 transition-all duration-200 hover:bg-white/15 hover:text-accent cursor-pointer"
+              style={{ backgroundColor: 'var(--sidebar-toggle-bg)', color: 'var(--sidebar-toggle-text)' }}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-black/10 transition-all duration-200 hover:brightness-110 cursor-pointer"
             >
               <ChevronLeft
                 className={`h-4 w-4 transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`}
@@ -242,7 +262,7 @@ export function AppShell({ me }: { me: MeDto }) {
           <nav className="space-y-1" aria-label="Main">
             {(
               [
-                { to: '/', label: t('nav.dashboard'), icon: LayoutDashboard, end: true },
+                { to: '/', label: 'Home', icon: Home, end: true },
                 { to: '/sales', label: t('nav.sales'), icon: Receipt },
                 { to: '/purchases', label: t('nav.purchases'), icon: ShoppingCart },
                 { to: '/inventory', label: t('nav.inventory'), icon: Boxes },
@@ -260,11 +280,15 @@ export function AppShell({ me }: { me: MeDto }) {
                 key={item.to}
                 to={item.to}
                 end={'end' in item ? item.end : false}
-                title={sidebarCollapsed ? item.label : undefined}
                 className={sideLinkCls(sidebarCollapsed)}
               >
                 <item.icon className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110" />
                 {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                {sidebarCollapsed && (
+                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-lg bg-gradient-to-r from-[#E1C07B] to-[#F0D9A3] px-3 py-1.5 text-xs font-semibold text-[#28104F] opacity-0 shadow-lg transition-all duration-150 group-hover:translate-x-0.5 group-hover:opacity-100">
+                    {item.label}
+                  </span>
+                )}
               </NavLink>
             ))}
           </nav>
@@ -274,14 +298,27 @@ export function AppShell({ me }: { me: MeDto }) {
           {sidebarCollapsed ? (
             <div
               title={`Two Companies · One Platform — ${me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman Fittings' : 'Bhagavathi Fittings'}`}
-              className="flex h-10 items-center justify-center rounded-xl border border-accent/25 bg-navy-soft/90 text-xs font-bold text-accent"
+              style={{
+                backgroundColor: 'var(--sidebar-footer-bg)',
+                borderColor: 'var(--sidebar-footer-border)',
+                color: 'var(--sidebar-footer-title)',
+              }}
+              className="flex h-10 items-center justify-center rounded-xl border text-xs font-bold"
             >
               {me.selectedCompany === 'ANGALAMMAN' ? 'AF' : 'BF'}
             </div>
           ) : (
-            <div className="rounded-xl border border-accent/25 bg-navy-soft/90 p-3 text-center">
-              <div className="text-xs font-semibold text-accent">Two Companies · One Platform</div>
-              <div className="mt-0.5 text-[11px] text-slate-300">
+            <div
+              style={{
+                backgroundColor: 'var(--sidebar-footer-bg)',
+                borderColor: 'var(--sidebar-footer-border)',
+              }}
+              className="rounded-xl border p-3 text-center"
+            >
+              <div className="text-xs font-semibold" style={{ color: 'var(--sidebar-footer-title)' }}>
+                Two Companies · One Platform
+              </div>
+              <div className="mt-0.5 text-[11px]" style={{ color: 'var(--sidebar-footer-sub)' }}>
                 {me.selectedCompany === 'ANGALAMMAN' ? 'Angalamman Fittings' : 'Bhagavathi Fittings'}
               </div>
             </div>
@@ -399,6 +436,33 @@ export function AppShell({ me }: { me: MeDto }) {
             </form>
 
             <div className="flex items-center gap-2">
+              <div
+                className="inline-flex items-center rounded-full border border-border bg-zebra p-0.5 text-[11px] font-bold"
+                role="group"
+                aria-label="Theme Version"
+              >
+                {(
+                  [
+                    { id: 'v1', label: 'V1', title: 'Version 1: Plum & Champagne (Dark Sidebar)' },
+                    { id: 'v2', label: 'V2', title: 'Version 2: Light Lavender & Plum' },
+                    { id: 'v3', label: 'V3', title: 'Version 3: Royal Purple, Cream & Gold' },
+                  ] as const
+                ).map((tv) => (
+                  <button
+                    key={tv.id}
+                    type="button"
+                    title={tv.title}
+                    onClick={() => setUiTheme(tv.id)}
+                    className={`rounded-full px-2 py-0.5 transition-all cursor-pointer ${
+                      uiTheme === tv.id
+                        ? 'bg-primary text-white shadow-2xs'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    {tv.label}
+                  </button>
+                ))}
+              </div>
               <ConnectionBadge />
               <Link
                 to="/more/masters"
@@ -431,7 +495,7 @@ export function AppShell({ me }: { me: MeDto }) {
           {/* Mobile compact nav */}
           <div className="flex lg:hidden gap-1 overflow-x-auto border-t border-border px-3 py-1.5 text-xs">
             {[
-              ['Dashboard', '/'],
+              ['Home', '/'],
               ['Sales', '/sales'],
               ['Purchases', '/purchases'],
               ['Inventory', '/inventory'],

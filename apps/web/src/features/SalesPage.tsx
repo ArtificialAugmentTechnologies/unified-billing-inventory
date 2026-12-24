@@ -354,7 +354,7 @@ function SalesList({
                   <td className="px-3 py-2 text-right tabular-nums text-success font-medium">₹ {formatINR(b.received)}</td>
                   <td className="px-3 py-2 text-right tabular-nums font-medium">
                     {b.paymentStatus === 'OUTSTANDING' ? (
-                      <span className="text-warning">₹ {formatINR(b.pendingAmount ?? b.total)}</span>
+                      <span className="text-danger">₹ {formatINR(b.pendingAmount ?? b.total)}</span>
                     ) : (
                       <span className="text-muted">₹ 0.00</span>
                     )}
@@ -398,7 +398,7 @@ function SalesList({
                 </div>
                 <div className="px-4 py-2.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
-                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-warning">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
+                  <div className="mt-0.5 text-lg font-extrabold tabular-nums text-danger">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
                 </div>
                 <div className="px-4 py-2.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
