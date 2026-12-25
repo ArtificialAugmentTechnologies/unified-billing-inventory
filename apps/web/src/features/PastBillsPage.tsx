@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDate, formatINR, PURCHASE_DOC_TYPES } from '@ubi/shared';
+import { financialYearFromStart, formatDate, formatINR, PURCHASE_DOC_TYPES } from '@ubi/shared';
 import { Archive, Printer } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { getCachedLedgers, syncLedgersCache } from '../lib/cache';
@@ -64,7 +64,8 @@ export function PastBillsPage() {
     queryKey: ['past-bills', financialYearId, category, partyId, from, to, q, page],
     queryFn: () => {
       const p = new URLSearchParams({ category, page: String(page), pageSize: '50' });
-      if (financialYearId) p.set('financialYearId', financialYearId);
+      if (financialYearId.startsWith('YEAR:')) p.set('year', financialYearId.slice(5));
+      else if (financialYearId) p.set('financialYearId', financialYearId);
       if (partyId) p.set('partyId', partyId);
       if (from) p.set('from', from);
       if (to) p.set('to', to);
@@ -80,11 +81,48 @@ export function PastBillsPage() {
   });
 
   const years = query.data?.years ?? [];
-  const activeYearId = financialYearId || query.data?.selectedYearId || '';
+  const activeYearId = financialYearId === 'ALL' || financialYearId.startsWith('YEAR:')
+    ? financialYearId
+    : (financialYearId || query.data?.selectedYearId || '');
   const items = query.data?.items ?? [];
   const total = query.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 50));
   const sum = query.data?.summary;
+
+  const existingLabels = new Set(years.map((y) => y.label));
+  const minStartYear = years.length
+    ? Math.min(...years.map((y) => Number(y.startDate.slice(0, 4))))
+    : new Date().getFullYear();
+  const earlierYears = Array.from({ length: Math.max(0, minStartYear - 2020) }, (_, i) => {
+    const startYear = minStartYear - 1 - i;
+    return financialYearFromStart(startYear);
+  }).filter((y) => !existingLabels.has(y.label));
+
+  const [printingYear, setPrintingYear] = React.useState(false);
+
+  async function printYearRecords() {
+    setPrintingYear(true);
+    try {
+      const body: Record<string, unknown> = { category };
+      if (financialYearId.startsWith('YEAR:')) body.year = Number(financialYearId.slice(5));
+      else if (financialYearId) body.financialYearId = financialYearId;
+      if (partyId) body.partyId = partyId;
+      if (from) body.from = from;
+      if (to) body.to = to;
+      if (q.trim()) body.q = q.trim();
+
+      const res = await fetch('/api/v1/past-bills/pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
+      });
+      const blob = await res.blob();
+      window.open(URL.createObjectURL(blob), '_blank');
+    } finally {
+      setPrintingYear(false);
+    }
+  }
 
   async function printBill(billId: string) {
     const res = await fetch('/api/v1/print/pdf', {
@@ -108,10 +146,43 @@ export function PastBillsPage() {
             Long-term archive of sales, purchases, ledgers, and outstanding totals across every financial year
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-muted">Financial Year:</span>
+          <Select
+            value={activeYearId}
+            onChange={(e) => setFinancialYearId(e.target.value)}
+            aria-label="Select Financial Year"
+            className="min-w-[190px]"
+          >
+            <option value="ALL">All Financial Years</option>
+            {years.map((fy) => (
+              <option key={fy.id} value={fy.id}>
+                FY {fy.label}{fy.isCurrent ? ' (Current)' : ''}
+              </option>
+            ))}
+            {earlierYears.length > 0 && (
+              <optgroup label="Previous Years">
+                {earlierYears.map((y) => (
+                  <option key={y.startYear} value={`YEAR:${y.startYear}`}>
+                    FY {y.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </Select>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={printingYear}
+            onClick={() => void printYearRecords()}
+          >
+            <Printer className="h-3.5 w-3.5" /> {printingYear ? 'Generating…' : 'Print Year Records'}
+          </Button>
+        </div>
       </div>
 
       {/* Financial Year Cards */}
-      <div className="grid shrink-0 gap-3 sm:grid-cols-3">
+      <div className="grid shrink-0 grid-flow-col auto-cols-[minmax(260px,1fr)] gap-3 overflow-x-auto pb-1">
         {years.map((fy) => {
           const selected = fy.id === activeYearId;
           return (

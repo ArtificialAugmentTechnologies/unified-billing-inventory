@@ -7,6 +7,7 @@ import {
   SALES_DOC_TYPES,
   billInputSchema,
   cancelBillSchema,
+  financialYearFromStart,
   idParamSchema,
   paginationSchema,
 } from '@ubi/shared';
@@ -16,6 +17,7 @@ import { mount, validatedQuery } from '../api';
 import { badRequest, notFound } from '../http';
 import { cancelBill, saveBill } from '../services/billService';
 import { getLedgerStatement, getPartyBalance } from '../services/ledgerBalance';
+import { renderBillsPdf, renderPastBillsReportHtml } from '../services/pdf';
 
 const billListQuery = paginationSchema.extend({
   docType: z.enum(ALL_BILL_DOC_TYPES).optional(),
@@ -574,22 +576,68 @@ export function billRoutes(): Router {
     },
   });
 
-  const pastBillsQuery = paginationSchema.extend({
-    financialYearId: z.string().uuid().optional(),
+  const pastBillsFilterSchema = z.object({
+    financialYearId: z.union([z.literal('ALL'), z.string().uuid()]).optional(),
+    year: z.coerce.number().int().min(2000).max(2100).optional(),
     category: z.enum(['ALL', 'SALES', 'PURCHASES']).default('ALL'),
     partyId: z.string().uuid().optional(),
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     q: z.string().trim().optional(),
   });
+  const pastBillsQuery = paginationSchema.merge(pastBillsFilterSchema);
+
+  async function buildPastBillsWhere(db: NonNullable<Express.Request['db']>, q: z.infer<typeof pastBillsFilterSchema>) {
+    const fys = await db.financialYear.findMany({ orderBy: { startDate: 'desc' } });
+    const selectedFyId =
+      q.year !== undefined || q.financialYearId === 'ALL'
+        ? null
+        : (q.financialYearId ?? fys.find((f) => f.isCurrent)?.id ?? fys[0]?.id ?? null);
+
+    const docTypes = q.category === 'SALES'
+      ? [...SALES_DOC_TYPES]
+      : q.category === 'PURCHASES'
+        ? [...PURCHASE_DOC_TYPES]
+        : [...ALL_BILL_DOC_TYPES];
+
+    const fyRange = q.year !== undefined ? financialYearFromStart(q.year) : null;
+    const fromDate = q.from ?? fyRange?.start;
+    const toDate = q.to ?? fyRange?.end;
+    const dateFilter = fromDate || toDate
+      ? {
+          ...(fromDate ? { gte: new Date(`${fromDate}T00:00:00Z`) } : {}),
+          ...(toDate ? { lte: new Date(`${toDate}T23:59:59Z`) } : {}),
+        }
+      : undefined;
+
+    const where: Prisma.BillWhereInput = {
+      status: 'ACTIVE',
+      ...(selectedFyId ? { financialYearId: selectedFyId } : {}),
+      docType: { in: docTypes as DocType[] },
+      ...(q.partyId ? { partyId: q.partyId } : {}),
+      ...(dateFilter ? { date: dateFilter } : {}),
+      ...(q.q ? { OR: [{ billNumber: { contains: q.q } }, { party: { name: { contains: q.q } } }] } : {}),
+    };
+
+    const selectedFy = selectedFyId ? fys.find((f) => f.id === selectedFyId) : null;
+    const yearLabel = q.year !== undefined
+      ? `FY ${financialYearFromStart(q.year).label}`
+      : q.financialYearId === 'ALL'
+        ? 'All Financial Years'
+        : selectedFy
+          ? `FY ${selectedFy.label}`
+          : 'All Financial Years';
+
+    return { fys, selectedFyId, where, yearLabel };
+  }
+
   mount(r, '/past-bills', {
     method: 'get', path: '/', tag: 'Reports', summary: 'Financial year archive: year totals and past bills',
     query: pastBillsQuery,
     handler: async (req, res) => {
       const db = req.db!;
       const q = validatedQuery<z.infer<typeof pastBillsQuery>>(req);
-      const fys = await db.financialYear.findMany({ orderBy: { startDate: 'desc' } });
-      const selectedFyId = q.financialYearId ?? fys.find((f) => f.isCurrent)?.id ?? fys[0]?.id;
+      const { fys, selectedFyId, where } = await buildPastBillsWhere(db, q);
 
       const allFyBills = await db.bill.findMany({
         where: { status: 'ACTIVE' },
@@ -623,37 +671,30 @@ export function billRoutes(): Router {
         fyStats.set(b.financialYearId, s);
       }
 
-      const years = fys.map((fy) => {
-        const st = fyStats.get(fy.id);
-        return {
-          id: fy.id,
-          label: fy.label,
-          startDate: fy.startDate.toISOString().slice(0, 10),
-          endDate: fy.endDate.toISOString().slice(0, 10),
-          isCurrent: fy.isCurrent,
-          isClosed: fy.isClosed,
-          totalSales: (st?.sales ?? new Decimal(0)).toFixed(2),
-          totalPurchases: (st?.purchases ?? new Decimal(0)).toFixed(2),
-          totalOutstanding: (st?.outstanding ?? new Decimal(0)).toFixed(2),
-          billCount: st?.billCount ?? 0,
-          ledgerCount,
-        };
-      });
-
-      const docTypes = q.category === 'SALES'
-        ? [...SALES_DOC_TYPES]
-        : q.category === 'PURCHASES'
-          ? [...PURCHASE_DOC_TYPES]
-          : [...ALL_BILL_DOC_TYPES];
-
-      const where: Prisma.BillWhereInput = {
-        status: 'ACTIVE',
-        ...(selectedFyId ? { financialYearId: selectedFyId } : {}),
-        docType: { in: docTypes as DocType[] },
-        ...(q.partyId ? { partyId: q.partyId } : {}),
-        ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(`${q.from}T00:00:00Z`) } : {}), ...(q.to ? { lte: new Date(`${q.to}T23:59:59Z`) } : {}) } } : {}),
-        ...(q.q ? { OR: [{ billNumber: { contains: q.q } }, { party: { name: { contains: q.q } } }] } : {}),
-      };
+      const curFy = fys.find((f) => f.isCurrent);
+      const curStartYear = curFy ? curFy.startDate.getUTCFullYear() : new Date().getUTCFullYear();
+      const years = fys
+        .filter((fy) => {
+          const st = fyStats.get(fy.id);
+          const sy = fy.startDate.getUTCFullYear();
+          return fy.isCurrent || (st?.billCount ?? 0) > 0 || (sy >= curStartYear - 1 && sy <= curStartYear + 1);
+        })
+        .map((fy) => {
+          const st = fyStats.get(fy.id);
+          return {
+            id: fy.id,
+            label: fy.label,
+            startDate: fy.startDate.toISOString().slice(0, 10),
+            endDate: fy.endDate.toISOString().slice(0, 10),
+            isCurrent: fy.isCurrent,
+            isClosed: fy.isClosed,
+            totalSales: (st?.sales ?? new Decimal(0)).toFixed(2),
+            totalPurchases: (st?.purchases ?? new Decimal(0)).toFixed(2),
+            totalOutstanding: (st?.outstanding ?? new Decimal(0)).toFixed(2),
+            billCount: st?.billCount ?? 0,
+            ledgerCount,
+          };
+        });
 
       const [total, rows, summaryRows] = await Promise.all([
         db.bill.count({ where }),
@@ -709,6 +750,69 @@ export function billRoutes(): Router {
           totalCash: totalCash.toFixed(2),
         },
       });
+    },
+  });
+
+  mount(r, '/past-bills', {
+    method: 'post', path: '/pdf', tag: 'Reports', summary: 'Print all records of the selected financial year & filters as PDF',
+    body: pastBillsFilterSchema,
+    handler: async (req, res) => {
+      const db = req.db!;
+      const q = req.body as z.infer<typeof pastBillsFilterSchema>;
+      const { where, yearLabel } = await buildPastBillsWhere(db, q);
+      const [company, rows] = await Promise.all([
+        db.companyProfile.findFirstOrThrow(),
+        db.bill.findMany({
+          where,
+          orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+          include: {
+            party: true,
+            allocations: { where: { voucher: { status: 'ACTIVE' } } },
+          },
+        }),
+      ]);
+
+      let totalNet = new Decimal(0);
+      let totalOutstanding = new Decimal(0);
+      let totalCredit = new Decimal(0);
+      let totalCash = new Decimal(0);
+      const reportRows = rows.map((row) => {
+        const alloc = row.allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0));
+        const rawPending = new Decimal(row.total).minus(row.received).minus(alloc);
+        const pending = rawPending.gt(0) ? rawPending : new Decimal(0);
+        totalNet = totalNet.plus(row.total);
+        totalOutstanding = totalOutstanding.plus(pending);
+        if (row.creditCash === 'CASH') totalCash = totalCash.plus(row.total);
+        else totalCredit = totalCredit.plus(row.total);
+        return {
+          billNumber: row.billNumber,
+          date: row.date.toISOString().slice(0, 10),
+          docType: row.docType,
+          creditCash: row.creditCash,
+          partyName: row.party.name,
+          total: row.total.toFixed(2),
+          pendingAmount: pending.toFixed(2),
+          paymentStatus: pending.gt(0) ? 'PENDING' : 'PAID',
+        };
+      });
+
+      const categoryLabel = q.category === 'SALES' ? 'Sales Only' : q.category === 'PURCHASES' ? 'Purchases Only' : 'All (Sales & Purchases)';
+      const html = renderPastBillsReportHtml({
+        company,
+        yearLabel,
+        categoryLabel,
+        bills: reportRows,
+        summary: {
+          totalNet: totalNet.toFixed(2),
+          totalOutstanding: totalOutstanding.toFixed(2),
+          totalCredit: totalCredit.toFixed(2),
+          totalCash: totalCash.toFixed(2),
+        },
+      });
+      const pdf = await renderBillsPdf([html], 'A4');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="archive-${yearLabel.replaceAll(/\s+/g, '-')}.pdf"`);
+      res.send(pdf);
     },
   });
 

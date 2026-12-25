@@ -466,6 +466,10 @@
   30%, 50%, 70% { transform: translateX(-6px); }
   40%, 60% { transform: translateX(6px); }
 }
+.login-dark-password::-ms-reveal,
+.login-dark-password::-ms-clear {
+  display: none;
+}
 
 /* =========================================================
    SELECT COMPANY ANIMATIONS (#1, #3, #5, #6, #7, #8, #9,
@@ -474,9 +478,9 @@
 .select-center-vignette {
   background: radial-gradient(
     ellipse 48% 58% at 50% 50%,
-    rgba(6, 11, 22, 0.56) 0%,
-    rgba(6, 11, 22, 0.34) 56%,
-    rgba(6, 11, 22, 0.22) 100%
+    rgba(6, 11, 22, 0.36) 0%,
+    rgba(6, 11, 22, 0.18) 56%,
+    rgba(6, 11, 22, 0.08) 100%
   );
 }
 
@@ -493,9 +497,9 @@
 }
 .spotlight-active {
   opacity: 1;
-  backdrop-filter: grayscale(88%) brightness(0.55);
-  -webkit-backdrop-filter: grayscale(88%) brightness(0.55);
-  background-color: rgba(6, 10, 20, 0.25);
+  backdrop-filter: grayscale(45%) brightness(0.76);
+  -webkit-backdrop-filter: grayscale(45%) brightness(0.76);
+  background-color: rgba(6, 10, 20, 0.12);
 }
 
 /* #1 Headlight High-Beam Sweep */
@@ -598,11 +602,11 @@
   animation: moltenCoolPulse 3.4s ease-in-out infinite;
 }
 @keyframes moltenCoolPulse {
-  0%, 100% { opacity: 0.38; transform: rotate(7deg) scale(0.94); filter: blur(10px); }
-  45%      { opacity: 1; transform: rotate(7deg) scale(1.08); filter: blur(14px); }
+  0%, 100% { opacity: 0.16; transform: rotate(7deg) scale(0.94); filter: blur(10px); }
+  45%      { opacity: 0.42; transform: rotate(7deg) scale(1.06); filter: blur(14px); }
 }
 
-/* #8 Electric Arc Flash Illumination */
+/* #8 Electric Arc Flash Illumination (subtle, low-glare spark yellow/amber) */
 .arc-flash-layer {
   position: absolute;
   top: 0;
@@ -611,27 +615,27 @@
   height: 100%;
   pointer-events: none;
   mix-blend-mode: screen;
-  background: radial-gradient(circle at 44% 64%, rgba(224, 242, 254, 0.75) 0%, rgba(56, 189, 248, 0.34) 24%, rgba(37, 99, 235, 0.12) 52%, transparent 78%);
-  animation: arcStrobeIdle 4.2s linear infinite;
+  background: radial-gradient(circle at 44% 64%, rgba(254, 240, 138, 0.32) 0%, rgba(245, 158, 11, 0.16) 28%, rgba(217, 119, 6, 0.06) 54%, transparent 78%);
+  animation: arcStrobeIdle 4.8s linear infinite;
 }
 .arc-flash-active {
-  animation: arcStrobeActive 2.2s linear infinite;
+  animation: arcStrobeActive 2.8s linear infinite;
 }
 @keyframes arcStrobeIdle {
   0%, 84%, 100% { opacity: 0; }
-  86% { opacity: 0.55; }
-  88% { opacity: 0.12; }
-  90% { opacity: 0.72; }
-  93% { opacity: 0.05; }
+  86% { opacity: 0.18; }
+  88% { opacity: 0.06; }
+  90% { opacity: 0.24; }
+  93% { opacity: 0.03; }
 }
 @keyframes arcStrobeActive {
-  0%, 62%, 100% { opacity: 0.08; }
-  64% { opacity: 0.95; }
-  67% { opacity: 0.2; }
-  70% { opacity: 1; }
-  74% { opacity: 0.15; }
-  77% { opacity: 0.75; }
-  81% { opacity: 0.08; }
+  0%, 62%, 100% { opacity: 0.05; }
+  64% { opacity: 0.32; }
+  67% { opacity: 0.10; }
+  70% { opacity: 0.36; }
+  74% { opacity: 0.08; }
+  77% { opacity: 0.25; }
+  81% { opacity: 0.05; }
 }
 
 /* #12 Magnetic Compass Tilt & #13 Molten Brass Cast Reveal */

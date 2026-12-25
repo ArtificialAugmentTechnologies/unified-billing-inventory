@@ -63,7 +63,12 @@ export function createApp({ env, registry, logger }: AppDeps): Express {
   app.use('/api/docs', helmet({ contentSecurityPolicy: false }));
   app.use((req, res, next) => (req.path.startsWith('/api/docs') ? next() : helmet()(req, res, next)));
   app.use(rateLimit({ windowMs: 60_000, limit: env.NODE_ENV === 'test' ? 100_000 : 600, standardHeaders: true, legacyHeaders: false }));
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      (req as { rawBody?: Buffer }).rawBody = buf;
+    },
+  }));
   app.use(cookieParser());
 
   const api = express.Router();

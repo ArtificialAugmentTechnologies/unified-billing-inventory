@@ -1,4 +1,5 @@
 import React from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate } from 'react-router-dom';
@@ -8,7 +9,7 @@ import type { LoginInput } from '@ubi/shared';
 import { apiFetch } from '../lib/api';
 import { Input } from '../components/ui';
 
-/** #6: Interactive LAN Particle Network (gold & blue nodes + mouse links). */
+/** #6: Warm Depth-of-Field Floating Gold Dust, Rising Embers & Subtle LAN Links. */
 function LanParticleCanvas() {
   const ref = React.useRef<HTMLCanvasElement>(null);
 
@@ -21,18 +22,32 @@ function LanParticleCanvas() {
     let raf = 0;
     const mouse: { x: number | null; y: number | null; radius: number } = { x: null, y: null, radius: 140 };
     let particles: { x: number; y: number; vx: number; vy: number; r: number; isGold: boolean }[] = [];
+    let embers: { x: number; y: number; vx: number; vy: number; r: number; blur: number; alpha: number; phase: number }[] = [];
 
     const init = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
-      const count = Math.min(75, Math.floor((canvas.width * canvas.height) / 17000));
+      const count = Math.min(48, Math.floor((canvas.width * canvas.height) / 26000));
       particles = Array.from({ length: count }, () => ({
         x: Math.random() * canvas.width,
         y: Math.random() * canvas.height,
-        vx: (Math.random() - 0.5) * 0.55,
-        vy: (Math.random() - 0.5) * 0.55,
-        r: Math.random() * 1.8 + 1,
-        isGold: Math.random() > 0.72,
+        vx: (Math.random() - 0.5) * 0.4,
+        vy: (Math.random() - 0.5) * 0.4,
+        r: Math.random() * 1.6 + 0.9,
+        isGold: Math.random() > 0.45,
+      }));
+
+      // Depth-of-field bokeh gold dust & rising sparks/embers
+      const emberCount = Math.min(42, Math.floor((canvas.width * canvas.height) / 28000));
+      embers = Array.from({ length: emberCount }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        vx: (Math.random() - 0.5) * 0.25,
+        vy: -(0.22 + Math.random() * 0.55),
+        r: Math.random() > 0.72 ? 3.5 + Math.random() * 4.5 : 1.2 + Math.random() * 1.8,
+        blur: Math.random() > 0.72 ? 6 : 1,
+        alpha: 0.2 + Math.random() * 0.45,
+        phase: Math.random() * Math.PI * 2,
       }));
     };
     init();
@@ -51,6 +66,31 @@ function LanParticleCanvas() {
 
     const tick = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Floating gold dust & warm depth-of-field rising sparks
+      for (const em of embers) {
+        em.phase += 0.02;
+        em.x += em.vx + Math.sin(em.phase) * 0.18;
+        em.y += em.vy;
+        if (em.y < -16) {
+          em.y = canvas.height + 16;
+          em.x = Math.random() * canvas.width;
+        }
+        if (em.x < -16) em.x = canvas.width + 16;
+        if (em.x > canvas.width + 16) em.x = -16;
+
+        ctx.save();
+        const grad = ctx.createRadialGradient(em.x, em.y, 0, em.x, em.y, em.r * (em.blur > 2 ? 2.2 : 1.6));
+        grad.addColorStop(0, `rgba(246, 224, 130, ${em.alpha})`);
+        grad.addColorStop(0.5, `rgba(229, 184, 105, ${em.alpha * 0.45})`);
+        grad.addColorStop(1, 'rgba(229, 184, 105, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(em.x, em.y, em.r * (em.blur > 2 ? 2.2 : 1.6), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i]!;
         p.x += p.vx;
@@ -60,7 +100,7 @@ function LanParticleCanvas() {
 
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = p.isGold ? 'rgba(245, 180, 65, 0.65)' : 'rgba(96, 165, 250, 0.55)';
+        ctx.fillStyle = p.isGold ? 'rgba(245, 180, 65, 0.55)' : 'rgba(96, 165, 250, 0.45)';
         ctx.fill();
 
         for (let j = i + 1; j < particles.length; j++) {
@@ -70,8 +110,8 @@ function LanParticleCanvas() {
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
             ctx.lineTo(q.x, q.y);
-            ctx.strokeStyle = `rgba(148, 163, 184, ${0.15 * (1 - dist / 130)})`;
-            ctx.lineWidth = 0.75;
+            ctx.strokeStyle = `rgba(148, 163, 184, ${0.12 * (1 - dist / 130)})`;
+            ctx.lineWidth = 0.7;
             ctx.stroke();
           }
         }
@@ -82,8 +122,8 @@ function LanParticleCanvas() {
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
             ctx.lineTo(mouse.x, mouse.y);
-            ctx.strokeStyle = `rgba(245, 180, 65, ${0.32 * (1 - md / mouse.radius)})`;
-            ctx.lineWidth = 0.9;
+            ctx.strokeStyle = `rgba(245, 180, 65, ${0.28 * (1 - md / mouse.radius)})`;
+            ctx.lineWidth = 0.85;
             ctx.stroke();
           }
         }
@@ -130,6 +170,7 @@ export function LoginPage() {
   const qc = useQueryClient();
   const [serverErr, setServerErr] = React.useState<string | null>(null);
   const [shakeKey, setShakeKey] = React.useState(0);
+  const [showPassword, setShowPassword] = React.useState(false);
 
   const {
     register,
@@ -158,15 +199,7 @@ export function LoginPage() {
         <div className="orb orb-indigo" />
       </div>
 
-      {/* #2: Blueprint / Hardware Grid Pulse */}
-      <div className="grid-layer pointer-events-none absolute inset-0 overflow-hidden z-0">
-        <div className="grid-beam-h blue" />
-        <div className="grid-beam-h gold" />
-        <div className="grid-beam-v blue" />
-        <div className="grid-beam-v gold" />
-      </div>
-
-      {/* #6: Interactive LAN Particle Network */}
+      {/* #6: Warm Floating Gold Dust, Rising Embers & LAN Links */}
       <LanParticleCanvas />
 
       {/* Centered Login Container */}
@@ -180,49 +213,67 @@ export function LoginPage() {
           Sri Angalamman Fittings &middot; Sri Bhagavathi Fittings, Salem
         </p>
 
-        {/* #4: Animated Border Beam + #5 Staggered Card + #10 Error Shake */}
+        {/* #4: Animated Border Beam + #5 Staggered Dark Frosted Card + #10 Error Shake */}
         <div className="stagger-card w-full">
           <div key={shakeKey} className={`card-beam-wrapper w-full ${shakeKey > 0 ? 'shake-error' : ''}`}>
             <div className="card-beam-spinner" />
-            <div className="relative z-10 rounded-[14px] bg-white p-6 text-ink shadow-2xl">
+            <div className="relative z-10 rounded-[14px] border border-white/10 bg-[#0e1324]/90 p-6 text-white shadow-2xl backdrop-blur-xl">
               <div className="mb-4">
-                <h2 className="text-base font-bold text-ink">Sign in to your shop</h2>
-                <p className="text-xs text-muted">Enter your authorised Gmail and password to continue</p>
+                <h2 className="text-base font-bold text-white">Sign in to your shop</h2>
+                <p className="text-xs text-slate-300/80">Enter your authorised Gmail and password to continue</p>
               </div>
 
               <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
                 {serverErr && (
-                  <div className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger" role="alert">
+                  <div className="rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200" role="alert">
                     {serverErr}
                   </div>
                 )}
-                <div className="stagger-field-1">
+                <div className="stagger-field-1 [&_label]:!text-slate-200">
                   <Input
                     label="Gmail"
                     type="email"
                     autoComplete="email"
                     autoFocus
                     placeholder="Gmail"
-                    className="shop-input"
+                    className="!border-white/15 !bg-[#151b30]/90 !text-white placeholder:!text-slate-400 focus:!border-[#7E22CE]"
                     error={errors.email?.message}
                     {...register('email')}
                   />
                 </div>
-                <div className="stagger-field-2">
-                  <Input
-                    label="Password"
-                    type="password"
-                    autoComplete="current-password"
-                    className="shop-input"
-                    error={errors.password?.message}
-                    {...register('password')}
-                  />
+                <div className="stagger-field-2 flex flex-col gap-1">
+                  <label htmlFor="inp-password" className="text-xs font-medium text-slate-200">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="inp-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      className={`login-dark-password w-full rounded-md border border-white/15 bg-[#151b30]/90 px-2.5 py-1.5 pr-10 text-sm text-white placeholder:text-slate-400 focus:border-[#7E22CE] focus:outline-none ${
+                        errors.password ? 'border-danger' : ''
+                      }`}
+                      {...register('password')}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      title={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[#E1C07B] hover:text-white transition-colors cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  {errors.password?.message && (
+                    <span className="text-xs text-danger">{errors.password.message}</span>
+                  )}
                 </div>
                 <div className="stagger-btn">
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="shop-submit-btn w-full rounded-lg bg-primary py-2.5 text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
+                    className="relative w-full overflow-hidden rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#572F95] py-2.5 text-sm font-semibold text-white shadow-lg transition-all hover:brightness-110 cursor-pointer disabled:opacity-50"
                   >
                     <span className="btn-shimmer-overlay" />
                     <span className="relative z-10">{isSubmitting ? 'Signing in…' : 'Sign In'}</span>

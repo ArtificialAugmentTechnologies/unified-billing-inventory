@@ -129,6 +129,32 @@ describe('network and request guards', () => {
   it('rejects cross-origin state-changing requests', async () => {
     const a = await h.login('ANGALAMMAN');
     await a.post('/api/v1/companies/BHAGAVATHI/select').set('Origin', 'https://evil.example').expect(403);
+    await a.post('/api/v1/companies/BHAGAVATHI/select').set('Referer', 'https://evil.example/attack').expect(403);
+  });
+
+  it('blocks backup path traversal outside BACKUP_DIR', async () => {
+    const a = await h.login('ANGALAMMAN');
+    await a.post('/api/v1/backup/run?dir=../outside').expect(400);
+    await a.post('/api/v1/backup/run?dir=C:\\Windows').expect(400);
+  });
+
+  it('fails closed on unconfigured or unsigned WhatsApp webhooks', async () => {
+    const prevVerify = process.env.WHATSAPP_VERIFY_TOKEN;
+    const prevSecret = process.env.WHATSAPP_APP_SECRET;
+    try {
+      delete process.env.WHATSAPP_VERIFY_TOKEN;
+      delete process.env.WHATSAPP_APP_SECRET;
+      await h.agent().get('/api/v1/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=ubi-verify-token&hub.challenge=123').expect(503);
+      await h.agent().post('/api/v1/whatsapp/webhook').send({ entry: [] }).expect(403);
+
+      process.env.WHATSAPP_APP_SECRET = 'test-secret-key';
+      await h.agent().post('/api/v1/whatsapp/webhook').set('x-hub-signature-256', 'sha256=deadbeef').send({ entry: [] }).expect(403);
+    } finally {
+      if (prevVerify === undefined) delete process.env.WHATSAPP_VERIFY_TOKEN;
+      else process.env.WHATSAPP_VERIFY_TOKEN = prevVerify;
+      if (prevSecret === undefined) delete process.env.WHATSAPP_APP_SECRET;
+      else process.env.WHATSAPP_APP_SECRET = prevSecret;
+    }
   });
 
   it('serves OpenAPI docs generated from the Zod schemas', async () => {

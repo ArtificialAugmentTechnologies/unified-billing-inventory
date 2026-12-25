@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from 'supertest';
 import { boot, itemBody, ledgerBody } from './helpers';
@@ -159,14 +160,25 @@ describe('Phases 1B–2 end-to-end flows', () => {
     const overdue = await a.get('/api/v1/reminders/overdue').expect(200);
     expect(overdue.body.items.length).toBeGreaterThan(0);
 
-    // STOP reply via webhook marks party doNotRemind = true
-    await h
-      .agent()
-      .post('/api/v1/whatsapp/webhook')
-      .send({
+    // STOP reply via webhook marks party doNotRemind = true (signed with WHATSAPP_APP_SECRET)
+    const prevSecret = process.env.WHATSAPP_APP_SECRET;
+    process.env.WHATSAPP_APP_SECRET = 'test-webhook-secret';
+    try {
+      const payload = JSON.stringify({
         entry: [{ changes: [{ value: { messages: [{ from: '919876543210', text: { body: 'STOP' } }] } }] }],
-      })
-      .expect(200);
+      });
+      const sig = 'sha256=' + createHmac('sha256', 'test-webhook-secret').update(payload).digest('hex');
+      await h
+        .agent()
+        .post('/api/v1/whatsapp/webhook')
+        .set('Content-Type', 'application/json')
+        .set('x-hub-signature-256', sig)
+        .send(payload)
+        .expect(200);
+    } finally {
+      if (prevSecret === undefined) delete process.env.WHATSAPP_APP_SECRET;
+      else process.env.WHATSAPP_APP_SECRET = prevSecret;
+    }
 
     const afterStop = await a.get('/api/v1/reminders/overdue').expect(200);
     const b = afterStop.body.items.find((x: { ledgerId: string }) => x.ledgerId === buyerId);

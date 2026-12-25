@@ -44,6 +44,7 @@ export function authRoutes({ env, registry, auth, sessions }: Deps): Router {
     handler: async (req, res) => {
       const { email, password } = req.body as z.infer<typeof loginSchema>;
       const { accountId, lastCompany } = await auth.login(email, password);
+      void sessions.purgeExpired().catch(() => undefined);
       const token = await sessions.create(accountId);
       res.cookie(SESSION_COOKIE, token, cookieOpts);
       res.json({ email, lastCompany: lastCompany && (COMPANY_CODES as readonly string[]).includes(lastCompany) ? lastCompany : null });
@@ -70,7 +71,7 @@ export function authRoutes({ env, registry, auth, sessions }: Deps): Router {
 
   mount(r, '/auth', {
     method: 'post', path: '/change-password', tag: 'Auth', summary: 'Change password (other sessions are signed out)',
-    body: changePasswordSchema,
+    body: changePasswordSchema, pre: [loginLimiter],
     handler: async (req, res) => {
       const b = req.body as z.infer<typeof changePasswordSchema>;
       await auth.changePassword(req.session!.accountId, b.currentPassword, b.newPassword);

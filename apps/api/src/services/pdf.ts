@@ -537,6 +537,111 @@ export function renderPartyStatementHtml({
   </body></html>`;
 }
 
+export interface PastBillsReportRow {
+  billNumber: string;
+  date: string;
+  docType: string;
+  creditCash: string;
+  partyName: string;
+  total: string;
+  pendingAmount: string;
+  paymentStatus: string;
+}
+
+export function renderPastBillsReportHtml(opts: {
+  company: CompanyProfile;
+  yearLabel: string;
+  categoryLabel: string;
+  bills: PastBillsReportRow[];
+  summary: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
+}): string {
+  const { company, yearLabel, categoryLabel, bills, summary } = opts;
+  const effectiveLogo = company.logoDataUrl || defaultLogoDataUrl();
+  const logoHtml = effectiveLogo
+    ? `<img src="${effectiveLogo}" style="height:44px;width:44px;border-radius:50%;object-fit:cover;border:1px solid #d4af37;" />`
+    : company.code === 'BHAGAVATHI'
+      ? sbfLogoSvg
+      : safLogoSvg;
+  const companyAddr = Array.isArray(company.addressLines) ? company.addressLines.map(String) : [];
+
+  const rowsHtml = bills
+    .map(
+      (b, i) => `<tr>
+        <td class="c">${i + 1}</td>
+        <td class="mono">${esc(b.billNumber)}</td>
+        <td class="c">${formatDate(b.date)}</td>
+        <td>${esc(b.docType.replaceAll('_', ' '))}</td>
+        <td class="c">${esc(b.creditCash)}</td>
+        <td>${esc(b.partyName)}</td>
+        <td class="r">${formatINR(b.total)}</td>
+        <td class="r">${Number(b.pendingAmount) > 0 ? formatINR(b.pendingAmount) : '0.00'}</td>
+        <td class="c">${esc(b.paymentStatus)}</td>
+      </tr>`,
+    )
+    .join('');
+
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    @page { size: A4 portrait; margin: 10mm; }
+    body { font-family: 'Inter', 'Noto Sans Tamil', Arial, sans-serif; font-size: 9.5px; color: #111; margin: 0; }
+    .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #222; padding-bottom: 8px; margin-bottom: 10px; }
+    .hdr-left { display: flex; align-items: center; gap: 10px; }
+    .co-name { font-size: 14px; font-weight: 800; }
+    .meta { display: flex; justify-content: space-between; background: #f8fafc; border: 1px solid #cbd5e1; padding: 6px 10px; border-radius: 4px; margin-bottom: 10px; font-size: 9.5px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #cbd5e1; padding: 4px 6px; }
+    thead { display: table-header-group; }
+    thead th { background: #1e293b; color: #fff; font-weight: 700; text-align: left; }
+    tbody tr:nth-child(even) { background: #f8fafc; }
+    .r { text-align: right; font-variant-numeric: tabular-nums; }
+    .c { text-align: center; }
+    .mono { font-family: monospace; font-weight: 600; }
+    .summary { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; border: 1px solid #cbd5e1; background: #f8fafc; padding: 8px 10px; border-radius: 4px; }
+    .sum-lbl { font-size: 8px; text-transform: uppercase; color: #475569; font-weight: 700; }
+    .sum-val { font-size: 11px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  </style></head><body>
+    <div class="hdr">
+      <div class="hdr-left">
+        ${logoHtml}
+        <div>
+          <div class="co-name">${esc(company.name.toUpperCase())}</div>
+          <div>${esc(companyAddr.join(', '))}${company.gstin ? ` · GSTIN: ${esc(company.gstin)}` : ''}</div>
+        </div>
+      </div>
+      <div style="text-align:right">
+        <div style="font-size:12px;font-weight:800;">FINANCIAL YEAR ARCHIVE</div>
+        <div>${esc(yearLabel)}</div>
+      </div>
+    </div>
+    <div class="meta">
+      <div><b>Scope:</b> ${esc(yearLabel)} · ${esc(categoryLabel)}</div>
+      <div><b>Total Bills:</b> ${bills.length} · <b>Printed:</b> ${formatDate(new Date())}</div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th class="c" style="width:28px">#</th>
+          <th>Bill No</th>
+          <th class="c">Date</th>
+          <th>Type</th>
+          <th class="c">Mode</th>
+          <th>Party</th>
+          <th class="r">Total (₹)</th>
+          <th class="r">Pending (₹)</th>
+          <th class="c">Status</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml || '<tr><td colspan="9" class="c">No bills found for the selected financial year and filters.</td></tr>'}</tbody>
+    </table>
+    <div class="summary">
+      <div><div class="sum-lbl">Total Records</div><div class="sum-val">${bills.length}</div></div>
+      <div><div class="sum-lbl">Total Net</div><div class="sum-val">₹ ${formatINR(summary.totalNet)}</div></div>
+      <div><div class="sum-lbl">Total Outstanding</div><div class="sum-val" style="color:#be123c">₹ ${formatINR(summary.totalOutstanding)}</div></div>
+      <div><div class="sum-lbl">Total Credit</div><div class="sum-val" style="color:#4338ca">₹ ${formatINR(summary.totalCredit)}</div></div>
+      <div><div class="sum-lbl">Total Cash</div><div class="sum-val" style="color:#047857">₹ ${formatINR(summary.totalCash)}</div></div>
+    </div>
+  </body></html>`;
+}
+
 export async function renderBillsPdf(pagesHtml: string[], paperSize: 'A4' | 'HALF_A4'): Promise<Buffer> {
   const combined = pagesHtml.join('<div style="page-break-after:always;"></div>');
   const browser = await getBrowser();

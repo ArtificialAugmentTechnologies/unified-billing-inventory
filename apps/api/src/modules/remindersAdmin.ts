@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { Router } from 'express';
 import { z } from 'zod';
 import { Decimal, financialYearFromStart } from '@ubi/shared';
@@ -22,11 +22,17 @@ export function whatsappWebhookRoutes(registry: DbRegistry): Router {
   mount(r, '/whatsapp', {
     method: 'get', path: '/webhook', tag: 'WhatsApp', summary: 'Meta webhook verification challenge', public: true,
     handler: async (req, res) => {
+      const expected = process.env.WHATSAPP_VERIFY_TOKEN;
+      if (!expected) {
+        res.status(503).send('Webhook not configured');
+        return;
+      }
       const mode = req.query['hub.mode'];
-      const token = req.query['hub.verify_token'];
+      const token = String(req.query['hub.verify_token'] ?? '');
       const challenge = req.query['hub.challenge'];
-      const expected = process.env.WHATSAPP_VERIFY_TOKEN ?? 'ubi-verify-token';
-      if (mode === 'subscribe' && token === expected) {
+      const a = Buffer.from(token);
+      const b = Buffer.from(expected);
+      if (mode === 'subscribe' && a.length === b.length && timingSafeEqual(a, b)) {
         res.status(200).send(String(challenge ?? ''));
         return;
       }
@@ -38,15 +44,16 @@ export function whatsappWebhookRoutes(registry: DbRegistry): Router {
     method: 'post', path: '/webhook', tag: 'WhatsApp', summary: 'Meta webhook delivery status & STOP opt-out', public: true,
     handler: async (req, res) => {
       const secret = process.env.WHATSAPP_APP_SECRET;
-      if (secret) {
-        const sig = String(req.header('x-hub-signature-256') ?? '');
-        const raw = JSON.stringify(req.body);
-        const expected = 'sha256=' + createHmac('sha256', secret).update(raw).digest('hex');
-        const a = Buffer.from(sig);
-        const b = Buffer.from(expected);
-        if (a.length !== b.length || !timingSafeEqual(a, b)) {
-          throw forbidden('Invalid webhook signature');
-        }
+      if (!secret) {
+        throw forbidden('Webhook secret not configured');
+      }
+      const sig = String(req.header('x-hub-signature-256') ?? '');
+      const rawBuf = (req as { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body));
+      const expected = 'sha256=' + createHmac('sha256', secret).update(rawBuf).digest('hex');
+      const a = Buffer.from(sig);
+      const b = Buffer.from(expected);
+      if (a.length !== b.length || !timingSafeEqual(a, b)) {
+        throw forbidden('Invalid webhook signature');
       }
 
       const body = req.body as {
@@ -294,6 +301,35 @@ export function reminderAndAdminRoutes(): Router {
     },
   });
 
+  const ensureFyBody = z.object({ startYear: z.number().int().min(2000).max(2100) });
+  mount(r, '/financial-years', {
+    method: 'post', path: '/ensure', tag: 'Company', summary: 'Create or open a previous/custom financial year for archive viewing',
+    body: ensureFyBody,
+    handler: async (req, res) => {
+      const { startYear } = req.body as z.infer<typeof ensureFyBody>;
+      const db = req.db!;
+      const info = financialYearFromStart(startYear);
+      const cur = await db.financialYear.findFirst({ where: { isCurrent: true } });
+      const curStart = cur ? cur.startDate.getUTCFullYear() : new Date().getUTCFullYear();
+      const existing = await db.financialYear.findUnique({ where: { label: info.label } });
+      if (existing) {
+        res.json({ financialYear: existing });
+        return;
+      }
+      const fy = await db.financialYear.create({
+        data: {
+          label: info.label,
+          startDate: new Date(`${info.start}T00:00:00Z`),
+          endDate: new Date(`${info.end}T00:00:00Z`),
+          isCurrent: false,
+          isClosed: startYear < curStart,
+        },
+      });
+      await writeAudit(db, { entity: 'FinancialYear', entityId: fy.id, action: 'CREATE', staffName: req.staffName, after: fy });
+      res.status(201).json({ financialYear: fy });
+    },
+  });
+
   mount(r, '/financial-years', {
     method: 'post', path: '/rollover', tag: 'Company', summary: 'Carry forward closing balances and stock to next FY (FR-A5)',
     handler: async (req, res) => {
@@ -364,7 +400,12 @@ export function reminderAndAdminRoutes(): Router {
       const q = validatedQuery<{ dir?: string }>(req);
       const db = req.db!;
       const company = await db.companyProfile.findFirstOrThrow();
-      const backupDir = resolve(q.dir ?? process.env.BACKUP_DIR ?? './backups');
+      const baseDir = resolve(process.env.BACKUP_DIR ?? './backups');
+      const backupDir = q.dir ? resolve(baseDir, q.dir) : baseDir;
+      const rel = relative(baseDir, backupDir);
+      if (rel.startsWith('..') || isAbsolute(rel)) {
+        throw badRequest('Invalid backup directory');
+      }
       mkdirSync(backupDir, { recursive: true });
       const file = join(backupDir, `${company.code.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`);
       const snapshot = {

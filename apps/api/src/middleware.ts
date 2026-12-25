@@ -42,6 +42,12 @@ export const sameOriginGuard: RequestHandler = (req, _res, next) => {
     } catch {
       return next(forbidden('Bad origin'));
     }
+  } else if (req.headers.referer && req.path !== '/whatsapp/webhook') {
+    try {
+      if (new URL(req.headers.referer).host !== req.headers.host) return next(forbidden('Cross-origin referer blocked'));
+    } catch {
+      return next(forbidden('Bad referer'));
+    }
   }
   next();
 };
