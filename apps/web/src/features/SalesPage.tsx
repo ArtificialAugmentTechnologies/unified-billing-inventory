@@ -278,7 +278,7 @@ function SalesList({
   const [docType, setDocType] = React.useState('');
   const [partyId, setPartyId] = React.useState('');
   const [paymentStatus, setPaymentStatus] = React.useState<'ALL' | 'OUTSTANDING' | 'PAID'>('ALL');
-  const [creditCash, setCreditCash] = React.useState<'ALL' | 'CASH' | 'CREDIT'>('ALL');
+  const [creditCash, setCreditCash] = React.useState<'ALL' | 'CASH' | 'CREDIT' | 'BOTH'>('ALL');
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
   const [page, setPage] = React.useState(1);
@@ -307,7 +307,7 @@ function SalesList({
       if (docType) p.set('docType', docType);
       if (partyId) p.set('partyId', partyId);
       if (paymentStatus !== 'ALL') p.set('paymentStatus', paymentStatus);
-      if (creditCash !== 'ALL') p.set('creditCash', creditCash);
+      if (creditCash === 'CASH' || creditCash === 'CREDIT') p.set('creditCash', creditCash);
       if (from) p.set('from', from);
       if (to) p.set('to', to);
       return apiFetch<{
@@ -394,10 +394,11 @@ function SalesList({
             <option value="OUTSTANDING">Outstanding</option>
             <option value="PAID">Paid</option>
           </Select>
-          <Select label="Mode" value={creditCash} onChange={(e) => setCreditCash(e.target.value as 'ALL' | 'CASH' | 'CREDIT')}>
+          <Select label="Mode" value={creditCash} onChange={(e) => setCreditCash(e.target.value as 'ALL' | 'CASH' | 'CREDIT' | 'BOTH')}>
             <option value="ALL">All (Cash &amp; Credit)</option>
             <option value="CASH">Cash</option>
             <option value="CREDIT">Credit</option>
+            <option value="BOTH">Both (Cash &amp; Credit)</option>
           </Select>
           <Input label="From Date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           <div className="flex items-end gap-1">
@@ -429,7 +430,14 @@ function SalesList({
               </tr>
             </thead>
             <tbody>
-              {(listQ.data?.items ?? []).map((b) => {
+              {(listQ.data?.items ?? [])
+                .filter((b) => {
+                  if (creditCash !== 'BOTH') return true;
+                  const isQ = b.docType === 'QUOTATION' || b.docType === 'ESTIMATE';
+                  const pend = Number(b.pendingAmount ?? Math.max(0, Number(b.total) - Number(b.received || 0)));
+                  return b.transport?.payMode === 'SPLIT' || (!isQ && Number(b.received || 0) > 0 && pend > 0);
+                })
+                .map((b) => {
                 const isQuote = b.docType === 'QUOTATION' || b.docType === 'ESTIMATE';
                 const isOrder = b.docType === 'SALES_ORDER' || b.docType === 'DELIVERY_CHALLAN';
                 const qStatus = b.quotationStatus ?? 'PENDING';
@@ -472,7 +480,17 @@ function SalesList({
                       </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <Badge tone={b.creditCash === 'CASH' ? 'success' : 'info'}>{b.creditCash}</Badge>
+                      {(() => {
+                        const isSplit = b.transport?.payMode === 'SPLIT';
+                        const isBoth =
+                          isSplit ||
+                          (!isQuote && Number(b.received || 0) > 0 && Number(b.pendingAmount ?? Math.max(0, Number(b.total) - Number(b.received || 0))) > 0);
+                        return (
+                          <Badge tone={isBoth ? 'warning' : b.creditCash === 'CASH' ? 'success' : 'info'}>
+                            {isBoth ? 'CASH & CREDIT' : b.creditCash}
+                          </Badge>
+                        );
+                      })()}
                     </td>
                     <td className="px-3 py-2 font-medium">{b.partyName}</td>
                     <td className="px-3 py-2 text-left tabular-nums font-semibold whitespace-nowrap">₹ {formatINR(b.total)}</td>
@@ -713,6 +731,9 @@ function SalesEntry({
   const [freight, setFreight] = React.useState('0');
   const [otherCharges, setOtherCharges] = React.useState('0');
   const [received, setReceived] = React.useState('0');
+  const [splitPayOpen, setSplitPayOpen] = React.useState(false);
+  const [payCash, setPayCash] = React.useState('');
+  const [payBank, setPayBank] = React.useState('');
   const [lines, setLines] = React.useState<GridLine[]>([emptyLine()]);
   const [focusedRowIdx, setFocusedRowIdx] = React.useState(0);
   const [itemDropIdx, setItemDropIdx] = React.useState<number | null>(null);
@@ -835,6 +856,15 @@ function SalesEntry({
         setFreight(b.freight ?? '0');
         setOtherCharges(b.otherCharges ?? '0');
         setTransport(b.transport ?? {});
+        if (b.transport?.payMode === 'SPLIT' || Number(b.transport?.payCash || 0) > 0 || Number(b.transport?.payBank || 0) > 0) {
+          setSplitPayOpen(true);
+          setPayCash(b.transport?.payCash ?? '');
+          setPayBank(b.transport?.payBank ?? '');
+        } else {
+          setSplitPayOpen(false);
+          setPayCash('');
+          setPayBank('');
+        }
         setLines(
           b.lines.map((l) => {
             const qStr = String(Math.round(Number(l.qty)));
@@ -1572,8 +1602,17 @@ function SalesEntry({
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">{t('sales.billType')}</label>
                 <select
                   ref={(el) => { headerRefs.current.billType = el; }}
-                  value={creditCash}
-                  onChange={(e) => setCreditCash(e.target.value as 'CREDIT' | 'CASH')}
+                  value={splitPayOpen ? 'BOTH' : creditCash}
+                  onChange={(e) => {
+                    const v = e.target.value as 'CREDIT' | 'CASH' | 'BOTH';
+                    if (v === 'BOTH') {
+                      setSplitPayOpen(true);
+                      if (!payCash && !payBank && Number(received) > 0) setPayCash(received);
+                    } else {
+                      setSplitPayOpen(false);
+                      setCreditCash(v);
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -1584,6 +1623,7 @@ function SalesEntry({
                 >
                   <option value="CREDIT">Credit</option>
                   <option value="CASH">Cash</option>
+                  <option value="BOTH">Both (Cash &amp; Credit)</option>
                 </select>
               </div>
               <div>
@@ -2046,17 +2086,96 @@ function SalesEntry({
             ) : (
               <>
                 <div className="w-32">
-                  <label className="block text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">{t('sales.received')}</label>
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="block text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">{t('sales.received')}</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSplitPayOpen((prev) => {
+                          const next = !prev;
+                          if (next && !payCash && !payBank && Number(received) > 0) {
+                            setPayCash(received);
+                          }
+                          return next;
+                        });
+                      }}
+                      className={`cursor-pointer rounded px-1.5 py-0.5 text-[9.5px] font-bold transition ${
+                        splitPayOpen ? 'bg-primary text-white' : 'bg-zebra text-primary hover:bg-primary/15'
+                      }`}
+                    >
+                      Split
+                    </button>
+                  </div>
                   <input
                     type="number"
                     step="0.01"
                     autoFocus={!!convertSource}
                     value={received}
+                    readOnly={splitPayOpen}
                     onFocus={(e) => e.target.select()}
                     onChange={(e) => setReceived(e.target.value)}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-border px-2.5 text-right text-sm font-semibold tabular-nums outline-none focus:border-accent"
+                    className={`mt-1.5 h-9 w-full rounded-lg border border-border px-2.5 text-right text-sm font-semibold tabular-nums outline-none focus:border-accent ${
+                      splitPayOpen ? 'bg-zebra/60' : ''
+                    }`}
                   />
                 </div>
+
+                {splitPayOpen && (
+                  <>
+                    <div className="w-28">
+                      <label className="block text-[11px] font-semibold uppercase leading-none tracking-wide text-emerald-700">Cash (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={payCash}
+                        placeholder="0"
+                        onChange={(e) => {
+                          const cVal = e.target.value;
+                          setPayCash(cVal);
+                          const cNum = Number(cVal) || 0;
+                          const bNum = Number(payBank) || 0;
+                          const tot = new Decimal(cNum).plus(bNum).toFixed(2);
+                          setReceived(tot);
+                          setTransport((prev) => ({
+                            ...prev,
+                            payMode: 'SPLIT',
+                            payCash: cVal || '0',
+                            payBank: payBank || '0',
+                            termsOfPayment: `Split: Cash ₹${formatINR(cNum.toFixed(0))} + Bank/UPI ₹${formatINR(bNum.toFixed(0))}`,
+                          }));
+                        }}
+                        className="mt-1.5 h-9 w-full rounded-lg border border-emerald-400 bg-emerald-50/40 px-2.5 text-right text-sm font-semibold tabular-nums outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div className="w-28">
+                      <label className="block text-[11px] font-semibold uppercase leading-none tracking-wide text-primary">Bank / UPI (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={payBank}
+                        placeholder="0"
+                        onChange={(e) => {
+                          const bVal = e.target.value;
+                          setPayBank(bVal);
+                          const cNum = Number(payCash) || 0;
+                          const bNum = Number(bVal) || 0;
+                          const tot = new Decimal(cNum).plus(bNum).toFixed(2);
+                          setReceived(tot);
+                          setTransport((prev) => ({
+                            ...prev,
+                            payMode: 'SPLIT',
+                            payCash: payCash || '0',
+                            payBank: bVal || '0',
+                            termsOfPayment: `Split: Cash ₹${formatINR(cNum.toFixed(0))} + Bank/UPI ₹${formatINR(bNum.toFixed(0))}`,
+                          }));
+                        }}
+                        className="mt-1.5 h-9 w-full rounded-lg border border-primary/40 bg-primary/5 px-2.5 text-right text-sm font-semibold tabular-nums outline-none focus:border-primary"
+                      />
+                    </div>
+                  </>
+                )}
 
                 <div>
                   <div className="text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">{t('sales.balance')}</div>
@@ -2168,6 +2287,10 @@ function SalesEntry({
                 }
                 setTransport((prev) => ({
                   ...prev,
+                  orderNo: prev.orderNo || (convertSource?.billNumber ?? (previewBillNo !== 'AUTO' ? previewBillNo : '')),
+                  orderDate: prev.orderDate || (convertSource ? formatDate(convertSource.date) : formatDate(date)),
+                  referenceNo:
+                    prev.referenceNo || (convertSource?.billNumber ?? (previewBillNo !== 'AUTO' ? previewBillNo : '')),
                   dispatchedThrough: prev.dispatchedThrough || defs.dispatchedThrough || '',
                   vehicleNo: prev.vehicleNo || defs.vehicleNo || '',
                   deliveryNote: prev.deliveryNote || defs.deliveryNote || '',

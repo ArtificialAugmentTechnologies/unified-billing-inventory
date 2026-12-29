@@ -23,6 +23,7 @@ import {
   Plus,
   Receipt,
   RefreshCw,
+  ScanBarcode,
   Search,
   Share2,
   ShieldCheck,
@@ -36,6 +37,7 @@ import { subscribeSnapshotRefresh } from '../lib/cache';
 import type { CompanyProfileDto, CompanySummaryDto, LedgerDto, MeDto } from '../lib/types';
 import { A2FullLogo } from '../components/A2Brand';
 import { MobileSalesChart } from './mobile/MobileSalesChart';
+import { MobileScanSaleSheet } from './mobile/MobileScanSaleSheet';
 import {
   MobileArchiveSummaryCard,
   MobileBillDetailSheet,
@@ -647,6 +649,7 @@ function MobileWorkspace({
   const [productSheet, setProductSheet] = React.useState<{ open: boolean; itemId?: string | null }>({ open: false });
   const [partySheet, setPartySheet] = React.useState<{ open: boolean; ledger?: LedgerDto | null }>({ open: false });
   const [vouchersOpen, setVouchersOpen] = React.useState(false);
+  const [scanSaleOpen, setScanSaleOpen] = React.useState(false);
   const [reportsOpen, setReportsOpen] = React.useState(false);
   const [activeBill, setActiveBill] = React.useState<{ id: string; docType: string } | null>(null);
   const [activeStockItem, setActiveStockItem] = React.useState<MobileStockRow | null>(null);
@@ -971,6 +974,20 @@ function MobileWorkspace({
               {tm.label} · {isBhagavathi ? 'Hardware' : '2-Wheeler'}
             </div>
           </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setScanSaleOpen(true)}
+          aria-label="Scan barcode sale"
+          title="Scan Barcode Sale"
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border backdrop-blur-xl cursor-pointer ${
+            tm.isDarkShell
+              ? 'border-[#E1C07B]/40 bg-[#E1C07B]/15 text-[#F6E082]'
+              : 'border-[#86198F]/25 bg-white/85 text-[#6D28D9]'
+          }`}
+        >
+          <ScanBarcode className="h-3.5 w-3.5" />
         </button>
 
         <button
@@ -1996,6 +2013,14 @@ function MobileWorkspace({
             setVouchersOpen(false);
             setActiveBill({ id: bid, docType: dt });
           }}
+        />
+      )}
+
+      {scanSaleOpen && (
+        <MobileScanSaleSheet
+          company={me.selectedCompany ?? 'ANGALAMMAN'}
+          theme={tm.sheet}
+          onClose={() => setScanSaleOpen(false)}
         />
       )}
 

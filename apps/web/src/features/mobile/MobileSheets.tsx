@@ -2425,14 +2425,33 @@ export function MobileStockLedgerSheet({
     }
   }
 
+  const liveQty = Math.round(Number(ledgerQ.data?.currentStock ?? item.qty));
   return (
     <SheetShell
       title={item.name}
-      subtitle={`${item.code} · Live: ${Math.round(Number(ledgerQ.data?.currentStock ?? item.qty))} ${item.unit}`}
+      subtitle={item.code}
       onClose={onClose}
       theme={theme}
     >
       <div className="space-y-3">
+        {/* Prominent Remaining Stock Banner */}
+        <div
+          className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 ${
+            liveQty <= 0
+              ? 'border-rose-400/50 bg-rose-500/20 text-rose-100'
+              : theme.isDark
+                ? 'border-[#E1C07B]/50 bg-[#E1C07B]/15 text-[#F6E082]'
+                : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+          }`}
+        >
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider opacity-90">
+            Remaining Stock
+          </span>
+          <span className="text-lg font-extrabold tabular-nums">
+            {liveQty} <span className="text-xs font-bold">{item.unit}</span>
+          </span>
+        </div>
+
         {onEditProduct && (
           <button
             type="button"

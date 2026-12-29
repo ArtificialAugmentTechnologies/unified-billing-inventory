@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -15,7 +15,9 @@ import {
   LogOut,
   Menu,
   Package,
+  QrCode,
   Receipt,
+  ScanBarcode,
   Search,
   Settings,
   ShoppingCart,
@@ -37,6 +39,7 @@ const sideLinkCls = (collapsed: boolean) => ({ isActive }: { isActive: boolean }
 export function AppShell({ me }: { me: MeDto }) {
   const { t } = useTranslation();
   const nav = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [uiTheme, setUiTheme] = React.useState<'v1' | 'v2' | 'v3'>(() => {
@@ -135,7 +138,7 @@ export function AppShell({ me }: { me: MeDto }) {
     return () => window.removeEventListener('mousedown', onMouseDown);
   }, []);
 
-  // Ctrl+K focuses global search; Alt+H / Alt+1..9 / Alt+0 / Alt+- navigate modules
+  // Ctrl+K focuses global search; Alt+H / Alt+1..9 / Alt+0 / Alt+S / Alt+B / Alt+- navigate modules
   const searchRef = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -148,6 +151,7 @@ export function AppShell({ me }: { me: MeDto }) {
         const routes: Record<string, string> = {
           h: '/',
           '1': '/sales',
+          s: '/scan-sales',
           '2': '/purchases',
           '3': '/inventory',
           '4': '/production',
@@ -157,6 +161,7 @@ export function AppShell({ me }: { me: MeDto }) {
           '8': '/reports',
           '9': '/past-bills',
           '0': '/reminders',
+          b: '/barcodes',
           '-': '/more/company',
         };
         const target = routes[e.key.toLowerCase()];
@@ -252,9 +257,9 @@ export function AppShell({ me }: { me: MeDto }) {
           sidebarCollapsed ? 'w-[74px]' : 'w-60'
         }`}
       >
-        <div className={`${sidebarCollapsed ? 'p-2.5' : 'p-4'} space-y-4 transition-all duration-300`}>
-          <div className={`flex items-center ${sidebarCollapsed ? 'flex-col gap-2' : 'justify-between gap-2 px-1'}`}>
-            <Link to="/" className="flex min-w-0 items-center gap-2.5">
+        <div className={`${sidebarCollapsed ? 'p-2' : 'p-3.5'} flex min-h-0 flex-1 flex-col space-y-3 overflow-visible transition-all duration-300`}>
+          <div className={`flex shrink-0 items-center ${sidebarCollapsed ? 'flex-col gap-1.5' : 'justify-between gap-2 px-1'}`}>
+            <button type="button" onClick={() => nav('/')} className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left">
               <div className="sidebar-logo-flip flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-amber-400/50 bg-[#050a14] p-1 shadow-sm">
                 <img
                   src="/sbf-logo.jpg"
@@ -272,7 +277,7 @@ export function AppShell({ me }: { me: MeDto }) {
                   </div>
                 </div>
               )}
-            </Link>
+            </button>
             <button
               type="button"
               onClick={toggleSidebar}
@@ -287,11 +292,15 @@ export function AppShell({ me }: { me: MeDto }) {
             </button>
           </div>
 
-          <nav className="space-y-1" aria-label="Main">
+          <nav
+            className={`space-y-0.5 ${sidebarCollapsed ? 'overflow-visible' : 'min-h-0 flex-1 overflow-y-auto overflow-x-hidden'}`}
+            aria-label="Main"
+          >
             {(
               [
                 { to: '/', label: 'Home', icon: Home, end: true, kbd: 'Alt+H' },
                 { to: '/sales', label: t('nav.sales'), icon: Receipt, kbd: 'Alt+1' },
+                { to: '/scan-sales', label: 'Scan Sales', icon: ScanBarcode, kbd: 'Alt+S' },
                 { to: '/purchases', label: t('nav.purchases'), icon: ShoppingCart, kbd: 'Alt+2' },
                 { to: '/inventory', label: t('nav.inventory'), icon: Boxes, kbd: 'Alt+3' },
                 { to: '/production', label: t('nav.production'), icon: Factory, kbd: 'Alt+4' },
@@ -301,35 +310,43 @@ export function AppShell({ me }: { me: MeDto }) {
                 { to: '/reports', label: t('nav.reports'), icon: BarChart3, kbd: 'Alt+8' },
                 { to: '/past-bills', label: 'Past Bills', icon: Archive, kbd: 'Alt+9' },
                 { to: '/reminders', label: t('nav.reminders'), icon: BellRing, kbd: 'Alt+0' },
+                { to: '/barcodes', label: 'Barcodes', icon: QrCode, kbd: 'Alt+B' },
                 { to: '/more/company', label: t('nav.settings'), icon: Settings, kbd: 'Alt+-' },
               ] as const
-            ).map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={'end' in item ? item.end : false}
-                className={sideLinkCls(sidebarCollapsed)}
-              >
-                <item.icon className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110" />
-                {!sidebarCollapsed && (
-                  <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                    <span className="truncate">{item.label}</span>
-                    <kbd className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold opacity-70">
-                      {item.kbd}
-                    </kbd>
-                  </span>
-                )}
-                {sidebarCollapsed && (
-                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-lg bg-gradient-to-r from-[#E1C07B] to-[#F0D9A3] px-3 py-1.5 text-xs font-semibold text-[#28104F] opacity-0 shadow-lg transition-all duration-150 group-hover:translate-x-0.5 group-hover:opacity-100">
-                    {item.label} <span className="ml-1.5 font-mono text-[10px] opacity-80">({item.kbd})</span>
-                  </span>
-                )}
-              </NavLink>
-            ))}
+            ).map((item) => {
+              const isActive =
+                'end' in item && item.end
+                  ? location.pathname === item.to
+                  : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+              return (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => nav(item.to)}
+                  title={sidebarCollapsed ? `${item.label} (${item.kbd})` : undefined}
+                  className={`w-full cursor-pointer ${sideLinkCls(sidebarCollapsed)({ isActive }).replace('py-2', 'py-1.5')}`}
+                >
+                  <item.icon className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                  {!sidebarCollapsed && (
+                    <span className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left">
+                      <span className="truncate">{item.label}</span>
+                      <kbd className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold opacity-70">
+                        {item.kbd}
+                      </kbd>
+                    </span>
+                  )}
+                  {sidebarCollapsed && (
+                    <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-lg bg-gradient-to-r from-[#E1C07B] to-[#F0D9A3] px-3 py-1.5 text-xs font-semibold text-[#28104F] opacity-0 shadow-lg transition-all duration-150 group-hover:translate-x-0.5 group-hover:opacity-100">
+                      {item.label} <span className="ml-1.5 font-mono text-[10px] opacity-80">({item.kbd})</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
         </div>
 
-        <div className={sidebarCollapsed ? 'p-2.5' : 'p-4'}>
+        <div className={`shrink-0 ${sidebarCollapsed ? 'p-2' : 'p-3'}`}>
           {sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-2">
               <a
@@ -396,7 +413,7 @@ export function AppShell({ me }: { me: MeDto }) {
       <div className="theme-surface flex flex-1 flex-col min-w-0 h-dvh overflow-y-auto">
         {/* Top Bar */}
         <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
-          <div className="flex items-center justify-between gap-3 px-4 py-2.5 md:px-6">
+          <div className="flex items-center justify-between gap-3 px-2.5 py-2.5 md:px-4">
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
@@ -537,14 +554,15 @@ export function AppShell({ me }: { me: MeDto }) {
                   </button>
                 ))}
               </div>
-              <Link
-                to="/mobile"
+              <button
+                type="button"
+                onClick={() => nav('/mobile')}
                 title="Open Mobile View"
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-ink hover:bg-zebra"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-ink hover:bg-zebra"
               >
                 <Smartphone className="h-3.5 w-3.5 text-primary" />
                 <span className="hidden sm:inline">Mobile</span>
-              </Link>
+              </button>
               <button
                 type="button"
                 onClick={handleLogout}
@@ -624,6 +642,7 @@ export function AppShell({ me }: { me: MeDto }) {
                     { to: '/', label: 'Home', icon: Home, end: true },
                     { to: '/mobile', label: 'Mobile View', icon: Smartphone },
                     { to: '/sales', label: t('nav.sales'), icon: Receipt },
+                    { to: '/scan-sales', label: 'Scan Sales', icon: ScanBarcode },
                     { to: '/purchases', label: t('nav.purchases'), icon: ShoppingCart },
                     { to: '/inventory', label: t('nav.inventory'), icon: Boxes },
                     { to: '/production', label: t('nav.production'), icon: Factory },
@@ -633,6 +652,7 @@ export function AppShell({ me }: { me: MeDto }) {
                     { to: '/reports', label: t('nav.reports'), icon: BarChart3 },
                     { to: '/past-bills', label: 'Past Bills', icon: Archive },
                     { to: '/reminders', label: t('nav.reminders'), icon: BellRing },
+                    { to: '/barcodes', label: 'Barcodes', icon: QrCode },
                     { to: '/more/company', label: t('nav.settings'), icon: Settings },
                   ] as const
                 ).map((item) => (

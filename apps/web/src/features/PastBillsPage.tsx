@@ -31,8 +31,10 @@ interface PastBillDto {
   partyName: string;
   creditCash: 'CREDIT' | 'CASH';
   total: string;
+  received?: string;
   pendingAmount?: string;
   paymentStatus?: 'OUTSTANDING' | 'PAID';
+  transport?: Record<string, string> | null;
 }
 
 export function PastBillsPage() {
@@ -337,7 +339,16 @@ export function PastBillsPage() {
                     <td className="px-3 py-2 tabular-nums text-xs">{formatDate(b.date)}</td>
                     <td className="px-3 py-2"><Badge>{b.docType.replaceAll('_', ' ')}</Badge></td>
                     <td className="px-3 py-2">
-                      <Badge tone={b.creditCash === 'CASH' ? 'success' : 'info'}>{b.creditCash}</Badge>
+                      {(() => {
+                        const pendNum = Number(b.pendingAmount ?? 0);
+                        const recNum = b.received !== undefined ? Number(b.received) : Math.max(0, Number(b.total) - pendNum);
+                        const isBoth = b.transport?.payMode === 'SPLIT' || (recNum > 0 && pendNum > 0);
+                        return (
+                          <Badge tone={isBoth ? 'warning' : b.creditCash === 'CASH' ? 'success' : 'info'}>
+                            {isBoth ? 'CASH & CREDIT' : b.creditCash}
+                          </Badge>
+                        );
+                      })()}
                     </td>
                     <td className="px-3 py-2 font-medium">{b.partyName}</td>
                     <td className="px-3 py-2 text-left tabular-nums font-semibold">₹ {formatINR(b.total)}</td>

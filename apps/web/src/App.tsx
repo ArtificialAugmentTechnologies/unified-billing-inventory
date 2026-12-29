@@ -26,6 +26,8 @@ const TaxConfigPage = React.lazy(() => import('./features/MorePages').then((m) =
 const SeriesPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.SeriesPage })));
 const CompanySettingsPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.CompanySettingsPage })));
 const AuditLogPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.AuditLogPage })));
+const BarcodesPage = React.lazy(() => import('./features/BarcodesPage').then((m) => ({ default: m.BarcodesPage })));
+const ScanSalesPage = React.lazy(() => import('./features/ScanSalesPage').then((m) => ({ default: m.ScanSalesPage })));
 const MobileViewPage = React.lazy(() => import('./features/MobileViewPage').then((m) => ({ default: m.MobileViewPage })));
 
 const queryClient = new QueryClient({
@@ -111,6 +113,8 @@ export function App() {
           <Route element={<RequireCompany />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/sales" element={<SalesPage />} />
+            <Route path="/scan-sales" element={<ScanSalesPage />} />
+            <Route path="/barcodes" element={<BarcodesPage />} />
             <Route path="/purchases" element={<PurchasesPage />} />
             <Route path="/inventory" element={<InventoryPage />} />
             <Route path="/production" element={<ProductionPage />} />

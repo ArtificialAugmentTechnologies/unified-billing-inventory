@@ -301,6 +301,13 @@ export function renderBillHtml({ company, bill, copyLabel, paperSize }: RenderBi
           <div class="meta-row"><b>LR No</b><span>:</span><span>${esc(t.lrNo)}</span></div>
           <div class="meta-row"><b>LR Date</b><span>:</span><span>${esc(t.lrDate)}</span></div>
           <div class="meta-row"><b>Despatched</b><span>:</span><span>${esc(t.dispatchedThrough)}</span></div>
+          ${t.vehicleNo ? `<div class="meta-row"><b>Vehicle No</b><span>:</span><span>${esc(t.vehicleNo)}</span></div>` : ''}
+          ${t.deliveryNote ? `<div class="meta-row"><b>Delivery Note</b><span>:</span><span>${esc(t.deliveryNote)}</span></div>` : ''}
+          ${t.termsOfPayment ? `<div class="meta-row"><b>Terms</b><span>:</span><span>${esc(t.termsOfPayment)}</span></div>` : ''}
+          ${t.destination ? `<div class="meta-row"><b>Destination</b><span>:</span><span>${esc(t.destination)}</span></div>` : ''}
+          ${t.placeOfSupply ? `<div class="meta-row"><b>Place of Supply</b><span>:</span><span>${esc(t.placeOfSupply)}</span></div>` : ''}
+          ${t.ewayBillNo ? `<div class="meta-row"><b>E-Way Bill No</b><span>:</span><span>${esc(t.ewayBillNo)}</span></div>` : ''}
+          ${t.referenceNo ? `<div class="meta-row"><b>Reference No</b><span>:</span><span>${esc(t.referenceNo)}</span></div>` : ''}
         </div>
       </div>
 
