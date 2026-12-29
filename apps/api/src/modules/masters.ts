@@ -28,7 +28,7 @@ const masters: MasterDef[] = [
     create: (db, b) => db.unit.create({ data: { code: b.code!, name: b.name! } }),
     update: (db, id, b) => db.unit.update({ where: { id }, data: { code: b.code!, name: b.name! } }),
     remove: async (db, id) => {
-      if (await db.item.count({ where: { unitId: id } })) throw conflict('Unit is used by items');
+      if (await db.item.count({ where: { unitId: id } })) throw conflict('Unit is used by products');
       await db.unit.delete({ where: { id } });
     },
   },
@@ -38,7 +38,7 @@ const masters: MasterDef[] = [
     create: (db, b) => db.itemGroup.create({ data: { name: b.name! } }),
     update: (db, id, b) => db.itemGroup.update({ where: { id }, data: { name: b.name! } }),
     remove: async (db, id) => {
-      if (await db.item.count({ where: { groupId: id } })) throw conflict('Group is used by items');
+      if (await db.item.count({ where: { groupId: id } })) throw conflict('Group is used by products');
       await db.itemGroup.delete({ where: { id } });
     },
   },

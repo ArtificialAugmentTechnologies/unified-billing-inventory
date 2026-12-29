@@ -10,9 +10,9 @@ import {
 import { formatINR, itemInputSchema } from '@ubi/shared';
 import { Download, Plus, RefreshCw, Upload } from 'lucide-react';
 import { apiDownload, apiFetch } from '../lib/api';
-import { getCachedItems, getCachedLedgers, syncItemsCache, syncLedgersCache } from '../lib/cache';
+import { getCachedItems, getCachedLedgers, subscribeSnapshotRefresh, syncItemsCache, syncLedgersCache } from '../lib/cache';
 import type { ItemDto, LedgerDto, MeDto, SimpleMasterDto, TaxRateDto } from '../lib/types';
-import { Badge, Button, Card, Input, Modal, Select } from '../components/ui';
+import { Badge, Button, Card, Input, Modal, PartySearchSelect, Select, ShortcutBadge } from '../components/ui';
 
 const col = createColumnHelper<ItemDto>();
 const EMPTY_UNITS: SimpleMasterDto[] = [];
@@ -66,10 +66,24 @@ export function ItemsPage() {
     const [fresh, freshLedgers] = await Promise.all([syncItemsCache(company), syncLedgersCache(company)]);
     setCached(fresh);
     setLedgers(freshLedgers);
-  }, [company]);
+    void qc.invalidateQueries({ queryKey: ['stock-summary'] });
+    void qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+  }, [company, qc]);
 
   React.useEffect(() => {
     void refresh();
+    const unsub = subscribeSnapshotRefresh(() => {
+      void refresh();
+    });
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refresh();
+      }
+    }, 15_000);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
   }, [refresh]);
 
   React.useEffect(() => {
@@ -136,9 +150,9 @@ export function ItemsPage() {
 
   const columns = React.useMemo(
     () => [
-      col.accessor('code', { header: 'Code', cell: (i) => <span className="font-mono text-xs font-semibold">{i.getValue()}</span> }),
+      col.accessor('code', { header: 'Product Code', cell: (i) => <span className="font-mono text-xs font-semibold">{i.getValue()}</span> }),
       col.accessor('name', {
-        header: 'Item Name',
+        header: 'Product Name',
         cell: (i) => (
           <div>
             <div className="font-medium text-ink">{i.getValue()}</div>
@@ -153,11 +167,11 @@ export function ItemsPage() {
       col.accessor('itemType', { header: 'Type', cell: (i) => <Badge>{i.getValue()}</Badge> }),
       col.display({
         id: 'actions',
-        header: '',
+        header: 'Actions',
         cell: ({ row }) => {
           const it = row.original;
           return (
-            <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-start gap-1.5" onClick={(e) => e.stopPropagation()}>
               <Button size="sm" variant="secondary" onClick={() => { setEditing(it); setModalOpen(true); }}>
                 Edit
               </Button>
@@ -179,7 +193,10 @@ export function ItemsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-ink">Items</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-ink">Products</h1>
+            <ShortcutBadge keys="Alt + 5" />
+          </div>
           <p className="text-xs text-muted">
             {filtered.length} matching (of {cached.length} cached in browser)
           </p>
@@ -204,11 +221,11 @@ export function ItemsPage() {
           <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
             <Upload className="h-3.5 w-3.5" /> Import Excel
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => apiDownload('/items/export', 'items.xlsx')}>
+          <Button variant="secondary" size="sm" onClick={() => apiDownload('/items/export', 'products.xlsx')}>
             <Download className="h-3.5 w-3.5" /> Export Excel
           </Button>
           <Button onClick={() => { setEditing(null); setModalOpen(true); }}>
-            <Plus className="h-4 w-4" /> New Item
+            <Plus className="h-4 w-4" /> New Product
           </Button>
         </div>
       </div>
@@ -220,12 +237,13 @@ export function ItemsPage() {
           <div className="sm:col-span-2">
             <Input label="Fast Search (code or name)" placeholder="Instant search…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <Select label="Party" value={partyId} onChange={(e) => setPartyId(e.target.value)}>
-            <option value="">All Parties</option>
-            {ledgers.filter((l) => l.isActive).map((l) => (
-              <option key={l.id} value={l.id}>{l.name}</option>
-            ))}
-          </Select>
+          <PartySearchSelect
+            label="Party"
+            value={partyId}
+            onChange={(id) => setPartyId(id)}
+            options={ledgers.filter((l) => l.isActive)}
+            allLabel="All Parties"
+          />
           <Select id="filter-group" label="Group" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
             <option value="">All Groups</option>
             {groupsQuery.data?.items.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
@@ -268,7 +286,7 @@ export function ItemsPage() {
                 </tr>
               ))}
               {visible.length === 0 && (
-                <tr><td colSpan={columns.length} className="px-3 py-6 text-center text-muted">No matching items.</td></tr>
+                <tr><td colSpan={columns.length} className="px-3 py-6 text-center text-muted">No matching products.</td></tr>
               )}
             </tbody>
           </table>
@@ -372,20 +390,20 @@ function ItemModal({
   }
 
   return (
-    <Modal open wide title={editing ? `Edit Item: ${editing.code}` : 'Create Item'} onClose={onClose}>
+    <Modal open wide title={editing ? `Edit Product: ${editing.code}` : 'New Product'} onClose={onClose}>
       <form onSubmit={onSubmit} className="space-y-3">
         {err && <div className="rounded bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <Input label="Item Code" value={code} onChange={(e) => setCode(e.target.value)} required autoFocus />
+          <Input label="Product Code" value={code} onChange={(e) => setCode(e.target.value)} required autoFocus />
           <div className="sm:col-span-2">
-            <Input label="Item Name" value={name} onChange={(e) => setName(e.target.value)} required />
+            <Input label="Product Name" value={name} onChange={(e) => setName(e.target.value)} required />
           </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
           <Input label="Print Name (optional)" value={printName} onChange={(e) => setPrintName(e.target.value)} />
-          <Select label="Item Type" value={itemType} onChange={(e) => setItemType(e.target.value as 'FINISHED' | 'RAW' | 'TRADING')}>
+          <Select label="Product Type" value={itemType} onChange={(e) => setItemType(e.target.value as 'FINISHED' | 'RAW' | 'TRADING')}>
             <option value="FINISHED">Finished Goods</option>
             <option value="RAW">Raw Material</option>
             <option value="TRADING">Trading Goods</option>
@@ -440,7 +458,7 @@ function ItemModal({
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save Item'}</Button>
+          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save Product'}</Button>
         </div>
       </form>
     </Modal>

@@ -60,8 +60,18 @@ export function createApp({ env, registry, logger }: AppDeps): Express {
   app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/api/v1/health' } }));
   app.use(ipAllowList(env.ALLOWED_CIDRS, ['/api/v1/whatsapp/webhook']));
 
-  app.use('/api/docs', helmet({ contentSecurityPolicy: false }));
-  app.use((req, res, next) => (req.path.startsWith('/api/docs') ? next() : helmet()(req, res, next)));
+  const cspDirectives = {
+    ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+    'img-src': ["'self'", 'data:', 'blob:'],
+    'upgrade-insecure-requests': env.COOKIE_SECURE ? [] : null,
+  };
+  const appHelmet = helmet({
+    contentSecurityPolicy: { directives: cspDirectives },
+    hsts: env.COOKIE_SECURE ? undefined : false,
+  });
+
+  app.use('/api/docs', helmet({ contentSecurityPolicy: false, hsts: false }));
+  app.use((req, res, next) => (req.path.startsWith('/api/docs') ? next() : appHelmet(req, res, next)));
   app.use(rateLimit({ windowMs: 60_000, limit: env.NODE_ENV === 'test' ? 100_000 : 600, standardHeaders: true, legacyHeaders: false }));
   app.use(express.json({
     limit: '1mb',
@@ -72,6 +82,10 @@ export function createApp({ env, registry, logger }: AppDeps): Express {
   app.use(cookieParser());
 
   const api = express.Router();
+  api.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   api.use(sameOriginGuard, staffNameReader, loadSession(sessions));
 
   mount(api, '', {
@@ -117,7 +131,10 @@ export function createApp({ env, registry, logger }: AppDeps): Express {
   const dist = resolve(process.cwd(), env.WEB_DIST);
   if (existsSync(dist)) {
     app.use(express.static(dist, { index: false, maxAge: '1h' }));
-    app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(resolve(dist, 'index.html')));
+    app.get(/^\/(?!api\/).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(resolve(dist, 'index.html'));
+    });
   }
 
   app.use(errorHandler(logger));

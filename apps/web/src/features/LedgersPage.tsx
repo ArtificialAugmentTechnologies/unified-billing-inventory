@@ -14,10 +14,10 @@ import { deriveRegion, formatDate, formatINR, ledgerInputSchema } from '@ubi/sha
 import type { LedgerInput } from '@ubi/shared';
 import { ArrowLeft, Download, Pencil, Plus, Printer, Upload } from 'lucide-react';
 import { apiDownload, apiFetch } from '../lib/api';
-import { syncLedgersCache } from '../lib/cache';
+import { subscribeSnapshotRefresh, syncLedgersCache } from '../lib/cache';
 import { COUNTRIES } from '../lib/countries';
 import type { LedgerDto, MeDto } from '../lib/types';
-import { Badge, Button, Card, Input, Modal, Select } from '../components/ui';
+import { Badge, Button, Card, Input, Modal, PartySearchSelect, Select, ShortcutBadge } from '../components/ui';
 
 const col = createColumnHelper<LedgerDto>();
 
@@ -51,6 +51,8 @@ export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
       if (category) p.set('category', category);
       return apiFetch<{ items: LedgerDto[]; total: number }>(`/ledgers?${p}`);
     },
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
 
   const statesQuery = useQuery({
@@ -65,6 +67,12 @@ export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
       setSp({}, { replace: true });
     }
   }, [sp, setSp]);
+
+  React.useEffect(() => {
+    return subscribeSnapshotRefresh(() => {
+      void qc.invalidateQueries({ queryKey: ['ledgers'] });
+    });
+  }, [qc]);
 
   async function refresh() {
     await qc.invalidateQueries({ queryKey: ['ledgers'] });
@@ -111,11 +119,14 @@ export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
       }),
       col.accessor('category', {
         header: 'Category',
-        cell: (i) => (
-          <Badge tone={i.getValue() === 'BUYER' ? 'info' : 'neutral'}>
-            {i.getValue() === 'BUYER' ? 'Customer' : 'Seller'}
-          </Badge>
-        ),
+        cell: (i) => {
+          const cat = i.getValue();
+          return (
+            <Badge tone={cat === 'BUYER' ? 'info' : cat === 'BOTH' ? 'warning' : 'neutral'}>
+              {cat === 'BUYER' ? 'Customer' : cat === 'SELLER' ? 'Seller' : 'Customer & Seller'}
+            </Badge>
+          );
+        },
       }),
       col.accessor('region', {
         header: 'Region',
@@ -149,17 +160,30 @@ export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
         },
       }),
       col.display({
-        id: 'actions',
+        id: 'purchaseAction',
         header: '',
         cell: ({ row }) => {
           const l = row.original;
           return (
-            <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-              {l.category === 'SELLER' && (
+            <div className="flex justify-start" onClick={(e) => e.stopPropagation()}>
+              {(l.category === 'SELLER' || l.category === 'BOTH') && (
                 <Link to={`/purchases?new=1&partyId=${l.id}`}>
-                  <Button size="sm" variant="primary">Purchase / Add Items</Button>
+                  <Button size="sm" variant="primary" className="whitespace-nowrap">
+                    Purchase / Add Products
+                  </Button>
                 </Link>
               )}
+            </div>
+          );
+        },
+      }),
+      col.display({
+        id: 'actions',
+        header: 'Actions',
+        cell: ({ row }) => {
+          const l = row.original;
+          return (
+            <div className="flex justify-start gap-1.5" onClick={(e) => e.stopPropagation()}>
               <Button
                 size="sm"
                 variant="secondary"
@@ -191,7 +215,10 @@ export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-ink">Ledgers (Parties)</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-ink">Ledgers (Parties)</h1>
+            <ShortcutBadge keys="Alt + 6" />
+          </div>
           <p className="text-xs text-muted">
             {listQuery.data ? `${listQuery.data.total} ledger(s)` : 'Loading…'}
           </p>
@@ -229,16 +256,22 @@ export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
               onChange={(e) => setQ(e.target.value)}
             />
           </div>
-          <Select label="Party" value={partyFilter} onChange={(e) => { setPartyFilter(e.target.value); setQ(e.target.value); }}>
-            <option value="">All Parties</option>
-            {(listQuery.data?.items ?? []).map((l) => (
-              <option key={l.id} value={l.name}>{l.name}</option>
-            ))}
-          </Select>
+          <PartySearchSelect
+            label="Party"
+            value={partyFilter}
+            onChange={(id, opt) => {
+              setPartyFilter(id);
+              setQ(opt?.name ?? '');
+            }}
+            options={listQuery.data?.items ?? []}
+            allLabel="All Parties"
+            className="min-w-48"
+          />
           <Select label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">All</option>
             <option value="BUYER">Customer (Buyer)</option>
             <option value="SELLER">Seller (Supplier)</option>
+            <option value="BOTH">Both (Customer &amp; Seller)</option>
           </Select>
           <Select label="Status" value={active} onChange={(e) => setActive(e.target.value)}>
             <option value="true">Active</option>
@@ -411,6 +444,7 @@ function LedgerModal({
           <Select label="Category" error={errors.category?.message} {...register('category')}>
             <option value="BUYER">Customer (Buyer)</option>
             <option value="SELLER">Seller (Supplier)</option>
+            <option value="BOTH">Both (Customer &amp; Seller)</option>
           </Select>
         </div>
 
@@ -598,8 +632,8 @@ export function LedgerActivityPage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-bold text-ink">{ledger.name}</h1>
-              <Badge tone={ledger.category === 'BUYER' ? 'info' : 'neutral'}>
-                {ledger.category === 'BUYER' ? 'Customer' : 'Seller'}
+              <Badge tone={ledger.category === 'BUYER' ? 'info' : ledger.category === 'BOTH' ? 'warning' : 'neutral'}>
+                {ledger.category === 'BUYER' ? 'Customer' : ledger.category === 'SELLER' ? 'Seller' : 'Customer & Seller'}
               </Badge>
               <Badge tone={ledger.region === 'PRIMARY' ? 'success' : ledger.region === 'SECONDARY' ? 'warning' : 'info'}>
                 {ledger.region}
@@ -630,11 +664,16 @@ export function LedgerActivityPage() {
           >
             <Printer className="h-4 w-4" /> Print Statement
           </Button>
-          <Link to={ledger.category === 'SELLER' ? `/purchases?new=1&partyId=${ledger.id}` : `/sales?partyId=${ledger.id}`}>
-            <Button size="sm" variant="primary">
-              {ledger.category === 'SELLER' ? 'New Purchase' : 'New Sale'}
-            </Button>
-          </Link>
+          {(ledger.category === 'BUYER' || ledger.category === 'BOTH') && (
+            <Link to={`/sales?new=1&partyId=${ledger.id}`}>
+              <Button size="sm" variant="primary">New Sale</Button>
+            </Link>
+          )}
+          {(ledger.category === 'SELLER' || ledger.category === 'BOTH') && (
+            <Link to={`/purchases?new=1&partyId=${ledger.id}`}>
+              <Button size="sm" variant={ledger.category === 'BOTH' ? 'secondary' : 'primary'}>New Purchase</Button>
+            </Link>
+          )}
           <Button size="sm" variant="secondary" onClick={() => setEditOpen(true)}>
             <Pencil className="h-4 w-4" /> Edit Party
           </Button>
@@ -660,7 +699,7 @@ export function LedgerActivityPage() {
           <div className="text-xs text-muted">{paidCount} Paid · {pendingCount} Pending</div>
         </Card>
         <Card className="p-3">
-          <div className="text-xs text-muted">Items Traded</div>
+          <div className="text-xs text-muted">Products Traded</div>
           <div className="mt-1 text-lg font-bold tabular-nums text-ink">{itemsSummary.length}</div>
           <div className="text-xs text-muted">Distinct products</div>
         </Card>
@@ -711,18 +750,18 @@ export function LedgerActivityPage() {
       </Card>
 
       {(activeTab === 'all' || activeTab === 'items') && (
-      <Card title="Items Purchased / Sold in Our Shop (Click any row to open latest bill)">
+      <Card title="Products Purchased / Sold in Our Shop (Click any row to open latest bill)">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
                 <th className="px-3 py-2">Code</th>
-                <th className="px-3 py-2">Item Name</th>
+                <th className="px-3 py-2">Product Name</th>
                 <th className="px-3 py-2">Activity</th>
-                <th className="px-3 py-2 text-right">Total Qty</th>
-                <th className="px-3 py-2 text-right">Last Rate</th>
-                <th className="px-3 py-2 text-right">Total Amount</th>
-                <th className="px-3 py-2 text-right">Bills</th>
+                <th className="px-3 py-2 text-left">Total Qty</th>
+                <th className="px-3 py-2 text-left">Last Rate</th>
+                <th className="px-3 py-2 text-left">Total Amount</th>
+                <th className="px-3 py-2 text-left">Bills</th>
               </tr>
             </thead>
             <tbody>
@@ -747,16 +786,16 @@ export function LedgerActivityPage() {
                       {it.direction === 'SALE' ? 'Bought from Us (Sale)' : 'Sold to Us (Purchase)'}
                     </Badge>
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{it.totalQty} {it.unit}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(it.lastRate)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(it.totalAmount)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{it.billCount}</td>
+                  <td className="px-3 py-2 text-left tabular-nums">{it.totalQty} {it.unit}</td>
+                  <td className="px-3 py-2 text-left tabular-nums">₹ {formatINR(it.lastRate)}</td>
+                  <td className="px-3 py-2 text-left tabular-nums font-semibold">₹ {formatINR(it.totalAmount)}</td>
+                  <td className="px-3 py-2 text-left tabular-nums">{it.billCount}</td>
                 </tr>
               ))}
               {itemsSummary.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-3 py-6 text-center text-sm text-muted">
-                    No item transactions found for this party yet.
+                    No product transactions found for this party yet.
                   </td>
                 </tr>
               )}
@@ -775,11 +814,11 @@ export function LedgerActivityPage() {
                 <th className="px-3 py-2">Bill No</th>
                 <th className="px-3 py-2">Date</th>
                 <th className="px-3 py-2">Type</th>
-                <th className="px-3 py-2">Items</th>
-                <th className="px-3 py-2 text-right">Total</th>
-                <th className="px-3 py-2 text-right">Pending</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2 text-right">Print</th>
+                <th className="px-3 py-2">Products</th>
+                <th className="px-3 py-2 text-left">Total</th>
+                <th className="px-3 py-2 text-left">Pending</th>
+                <th className="px-3 py-2 text-left">Status</th>
+                <th className="px-3 py-2 text-left">Print</th>
               </tr>
             </thead>
             <tbody>
@@ -793,14 +832,14 @@ export function LedgerActivityPage() {
                   <td className="px-3 py-2 tabular-nums">{formatDate(b.date)}</td>
                   <td className="px-3 py-2 text-xs">{b.docType}</td>
                   <td className="px-3 py-2 text-xs text-muted truncate max-w-[260px]">{b.itemSummary || '—'}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(b.total)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(b.pendingAmount)}</td>
-                  <td className="px-3 py-2">
-                    <Badge tone={b.paymentStatus === 'PAID' ? 'success' : 'warning'}>
+                  <td className="px-3 py-2 text-left tabular-nums font-semibold">₹ {formatINR(b.total)}</td>
+                  <td className="px-3 py-2 text-left tabular-nums">₹ {formatINR(b.pendingAmount)}</td>
+                  <td className="px-3 py-2 text-left">
+                    <span className={`font-bold text-xs ${b.paymentStatus === 'PAID' ? 'text-emerald-700' : 'text-danger'}`}>
                       {b.paymentStatus === 'PAID' ? 'Paid' : 'Pending'}
-                    </Badge>
+                    </span>
                   </td>
-                  <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                  <td className="px-3 py-2 text-left" onClick={(e) => e.stopPropagation()}>
                     <Button
                       size="sm"
                       variant="secondary"

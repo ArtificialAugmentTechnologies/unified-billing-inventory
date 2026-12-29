@@ -171,7 +171,12 @@ function rowToInput(r: SheetRow): unknown {
   ].filter(Boolean);
   return {
     name: pick(r, 'Name', 'Ledger Name'),
-    category: cat === 'SELLER' || cat === 'SUPPLIER' ? 'SELLER' : 'BUYER',
+    category:
+      cat === 'BOTH' || cat === 'CUSTOMER & SELLER' || cat === 'BUYER & SELLER'
+        ? 'BOTH'
+        : cat === 'SELLER' || cat === 'SUPPLIER'
+          ? 'SELLER'
+          : 'BUYER',
     addressLine1: aParts.join(', '),
     city: pick(r, 'City', 'District'),
     pin: pick(r, 'PIN', 'Pincode'),

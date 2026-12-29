@@ -11,6 +11,7 @@ export interface CalcLineInput {
   unitId: string;
   rate: MoneyInput;
   discountPct?: MoneyInput;
+  discountAmt?: MoneyInput;
 }
 
 export interface CalcLineOutput {
@@ -78,11 +79,18 @@ export function calculateBill(opts: {
   const outLines: CalcLineOutput[] = opts.lines.map((l, idx) => {
     const qty = D(l.qty);
     const rate = D(l.rate);
-    const discPct = D(l.discountPct ?? 0);
     const gstPct = effectiveMode === 'EXEMPT' ? D(0) : D(l.gstPercent);
 
     const gross = round2(qty.times(rate));
-    const discAmt = round2(gross.times(discPct).div(100));
+    let discPct = D(l.discountPct ?? 0);
+    let discAmt: ReturnType<typeof D>;
+    if (l.discountAmt !== undefined && String(l.discountAmt).trim() !== '') {
+      const rawAmt = round2(D(l.discountAmt));
+      discAmt = rawAmt.lt(0) ? D(0) : rawAmt.gt(gross) ? gross : rawAmt;
+      discPct = gross.gt(0) ? round2(discAmt.div(gross).times(100)) : D(0);
+    } else {
+      discAmt = round2(gross.times(discPct).div(100));
+    }
     const taxable = round2(gross.minus(discAmt));
 
     let cgst = D(0);

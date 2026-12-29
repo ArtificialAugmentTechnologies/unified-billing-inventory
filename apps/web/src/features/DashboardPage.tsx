@@ -1,8 +1,8 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { formatDate, formatINR } from '@ubi/shared';
+import { formatDate, formatINR, PURCHASE_DOC_TYPES } from '@ubi/shared';
 import {
   AlertTriangle,
   Archive,
@@ -15,6 +15,7 @@ import {
   MessageSquareText,
   Package,
   Plus,
+  Printer,
   Receipt,
   ShoppingCart,
 } from 'lucide-react';
@@ -57,6 +58,7 @@ interface DashboardTiles {
   topCustomers: { name: string; total: string }[];
   recentTransactions: {
     id: string;
+    docType?: string;
     type: string;
     billNumber: string;
     partyName: string;
@@ -67,8 +69,21 @@ interface DashboardTiles {
   chart: { label: string; sales: number; purchases: number }[];
 }
 
+interface TxDetailDto {
+  id: string;
+  docType: string;
+  billNumber: string;
+  date: string;
+  partyName: string;
+  total: string;
+  received: string;
+  pendingAmount: string;
+  lines: { itemId: string; description: string; hsn: string; qty: string; unit: string; rate: string; amount: string }[];
+}
+
 export function DashboardPage() {
   const { t } = useTranslation();
+  const nav = useNavigate();
   const qc = useQueryClient();
   const me = qc.getQueryData<MeDto>(['me']);
   const bannerImg =
@@ -79,6 +94,16 @@ export function DashboardPage() {
   const [to, setTo] = React.useState('');
   const [stockModalOpen, setStockModalOpen] = React.useState(false);
   const [stockTab, setStockTab] = React.useState<StockBucket>('inStock');
+  const [selectedTx, setSelectedTx] = React.useState<{ id: string; docType: string } | null>(null);
+
+  const txDetailQ = useQuery({
+    queryKey: ['dash-tx-detail', selectedTx?.id, selectedTx?.docType],
+    queryFn: () => {
+      const isP = (PURCHASE_DOC_TYPES as readonly string[]).includes(selectedTx!.docType);
+      return apiFetch<TxDetailDto>(`${isP ? '/purchases' : '/sales'}/${selectedTx!.id}`);
+    },
+    enabled: !!selectedTx,
+  });
 
   const q = useQuery({
     queryKey: ['dashboard-tiles', period, from, to],
@@ -298,7 +323,7 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => openStockDetails(stockTab)}
-              title="Click to view stock items breakdown"
+              title="Click to view stock products breakdown"
               className="relative flex h-28 w-28 shrink-0 items-center justify-center rounded-full shadow-sm transition-transform hover:scale-105 cursor-pointer"
               style={{
                 background: `conic-gradient(#572F95 0% ${inPct}%, #E1C07B ${inPct}% ${inPct + lowPct}%, #BE123C ${inPct + lowPct}% 100%)`,
@@ -442,19 +467,31 @@ export function DashboardPage() {
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-border text-left text-muted">
-                <th className="py-1.5">Type</th>
-                <th className="py-1.5">Party</th>
-                <th className="py-1.5 text-right">Amount</th>
-                <th className="py-1.5 text-right">Status</th>
+                <th className="px-2 py-1.5">Type</th>
+                <th className="px-2 py-1.5">Party</th>
+                <th className="px-2 py-1.5 text-left">Amount</th>
+                <th className="px-2 py-1.5 text-left">Status</th>
               </tr>
             </thead>
             <tbody>
               {(d?.recentTransactions ?? []).map((tx) => (
-                <tr key={tx.id} className="border-b border-border last:border-0 hover:bg-zebra">
-                  <td className="py-1.5 font-medium">{tx.type}</td>
-                  <td className="py-1.5 truncate max-w-[140px]">{tx.partyName}</td>
-                  <td className="py-1.5 text-right tabular-nums font-semibold">₹ {formatINR(tx.amount, 0)}</td>
-                  <td className="py-1.5 text-right">
+                <tr
+                  key={tx.id}
+                  onClick={() =>
+                    setSelectedTx({
+                      id: tx.id,
+                      docType: tx.docType ?? (tx.type === 'Purchase' ? 'PURCHASE' : 'SALE_GST'),
+                    })
+                  }
+                  className="cursor-pointer border-b border-border last:border-0 hover:bg-zebra"
+                >
+                  <td className="px-2 py-1.5 font-medium">
+                    <div>{tx.type}</div>
+                    <div className="font-mono text-[10px] text-muted">{tx.billNumber}</div>
+                  </td>
+                  <td className="px-2 py-1.5 truncate max-w-[140px]">{tx.partyName}</td>
+                  <td className="px-2 py-1.5 text-left tabular-nums font-semibold">₹ {formatINR(tx.amount, 0)}</td>
+                  <td className="px-2 py-1.5 text-left">
                     <Badge tone={tx.status === 'Paid' ? 'success' : 'info'}>{tx.status}</Badge>
                   </td>
                 </tr>
@@ -531,9 +568,9 @@ export function DashboardPage() {
               <thead className="sticky top-0 bg-zebra text-left text-muted">
                 <tr className="border-b border-border">
                   <th className="px-3 py-2">Code</th>
-                  <th className="px-3 py-2">Item Name</th>
-                  <th className="px-3 py-2 text-right">Current Stock</th>
-                  <th className="px-3 py-2 text-right">Min Stock</th>
+                  <th className="px-3 py-2">Product Name</th>
+                  <th className="px-3 py-2 text-left">Current Stock</th>
+                  <th className="px-3 py-2 text-left">Min Stock</th>
                 </tr>
               </thead>
               <tbody>
@@ -541,13 +578,13 @@ export function DashboardPage() {
                   <tr key={it.id} className="border-b border-border even:bg-zebra/40">
                     <td className="px-3 py-2 font-mono">{it.code}</td>
                     <td className="px-3 py-2 font-medium">{it.name}</td>
-                    <td className="px-3 py-2 text-right font-bold tabular-nums">{it.qty} {it.unit}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-muted">{it.minStock} {it.unit}</td>
+                    <td className="px-3 py-2 text-left font-bold tabular-nums">{it.qty} {it.unit}</td>
+                    <td className="px-3 py-2 text-left tabular-nums text-muted">{it.minStock} {it.unit}</td>
                   </tr>
                 ))}
                 {!(d?.stockItems?.[stockTab]?.length) && (
                   <tr>
-                    <td colSpan={4} className="px-3 py-6 text-center text-muted">No items in this category.</td>
+                    <td colSpan={4} className="px-3 py-6 text-center text-muted">No products in this category.</td>
                   </tr>
                 )}
               </tbody>
@@ -561,6 +598,80 @@ export function DashboardPage() {
             </Link>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={!!selectedTx}
+        wide
+        title={`Order / Bill Details — ${txDetailQ.data?.billNumber ?? ''}`}
+        onClose={() => setSelectedTx(null)}
+      >
+        {txDetailQ.isLoading ? (
+          <div className="py-6 text-center text-xs text-muted">Loading details…</div>
+        ) : txDetailQ.data ? (
+          <div className="space-y-3">
+            <div className="grid gap-2 rounded-lg border border-border bg-zebra/50 p-3 text-xs sm:grid-cols-4">
+              <div><div className="text-muted">Party</div><div className="font-bold text-ink">{txDetailQ.data.partyName}</div></div>
+              <div><div className="text-muted">Type</div><div className="font-semibold">{txDetailQ.data.docType.replaceAll('_', ' ')}</div></div>
+              <div><div className="text-muted">Date</div><div className="font-semibold tabular-nums">{formatDate(txDetailQ.data.date)}</div></div>
+              <div><div className="text-muted">Total</div><div className="font-extrabold text-primary tabular-nums">₹ {formatINR(txDetailQ.data.total)}</div></div>
+            </div>
+            <div className="max-h-60 overflow-y-auto rounded-lg border border-border">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-zebra text-left text-muted">
+                  <tr className="border-b border-border">
+                    <th className="px-2 py-1.5">Product</th>
+                    <th className="px-2 py-1.5">HSN</th>
+                    <th className="px-2 py-1.5 text-left">Qty</th>
+                    <th className="px-2 py-1.5 text-left">Rate</th>
+                    <th className="px-2 py-1.5 text-left">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {txDetailQ.data.lines.map((l, idx) => (
+                    <tr key={`${l.itemId}-${idx}`} className="border-b border-border">
+                      <td className="px-2 py-1.5 font-medium">{l.description}</td>
+                      <td className="px-2 py-1.5 font-mono">{l.hsn}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{Math.round(Number(l.qty))} {l.unit}</td>
+                      <td className="px-2 py-1.5 tabular-nums">₹ {formatINR(l.rate)}</td>
+                      <td className="px-2 py-1.5 font-semibold tabular-nums">₹ {formatINR(l.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setSelectedTx(null)}>Close</Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={async () => {
+                  const res = await fetch('/api/v1/print/pdf', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({ billIds: [txDetailQ.data!.id], paperSize: 'A4', copies: ['Original for Recipient'] }),
+                  });
+                  const blob = await res.blob();
+                  window.open(URL.createObjectURL(blob), '_blank');
+                }}
+              >
+                <Printer className="h-3.5 w-3.5" /> Print PDF
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const isP = (PURCHASE_DOC_TYPES as readonly string[]).includes(txDetailQ.data!.docType);
+                  const id = txDetailQ.data!.id;
+                  setSelectedTx(null);
+                  nav(isP ? `/purchases?edit=${id}` : `/sales?edit=${id}`);
+                }}
+              >
+                Edit Order / Bill
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

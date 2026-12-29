@@ -154,11 +154,11 @@ function SbfStableLogo() {
       {/* Inner counter-rotating dotted gold halo */}
       <div className="logo-inner-halo pointer-events-none absolute -inset-1 rounded-full" />
       {/* Stable SBF Logo */}
-      <div className="relative z-10 h-24 w-24 overflow-hidden rounded-full border border-amber-400/40 bg-[#050a14] shadow-[0_0_28px_rgba(245,180,65,0.28)]">
+      <div className="relative z-10 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-amber-400/40 bg-[#050a14] p-2.5 shadow-[0_0_28px_rgba(245,180,65,0.28)]">
         <img
           src="/sbf-logo.jpg"
           alt="Sri Bhagavathi Fittings & Sri Angalamman Fittings"
-          className="h-full w-full scale-105 object-cover mix-blend-lighten"
+          className="h-full w-full object-contain mix-blend-lighten"
         />
       </div>
     </div>
@@ -250,8 +250,8 @@ export function LoginPage() {
                       id="inp-password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
-                      className={`login-dark-password w-full rounded-md border border-white/15 bg-[#151b30]/90 px-2.5 py-1.5 pr-10 text-sm text-white placeholder:text-slate-400 focus:border-[#7E22CE] focus:outline-none ${
-                        errors.password ? 'border-danger' : ''
+                      className={`login-dark-password w-full rounded-md border !border-white/15 !bg-[#151b30]/90 px-2.5 py-1.5 pr-10 text-sm !text-white placeholder:!text-slate-400 focus:!border-[#7E22CE] focus:outline-none ${
+                        errors.password ? '!border-danger' : ''
                       }`}
                       {...register('password')}
                     />

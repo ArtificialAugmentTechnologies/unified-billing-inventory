@@ -55,12 +55,14 @@ let cachedDefaultLogoDataUrl: string | undefined;
 function defaultLogoDataUrl(): string | null {
   if (cachedDefaultLogoDataUrl !== undefined) return cachedDefaultLogoDataUrl || null;
   const candidates = [
-    resolve(process.cwd(), '../web/public/sbf-logo.jpg'),
-    resolve(process.cwd(), 'apps/web/public/sbf-logo.jpg'),
+    { path: resolve(process.cwd(), '../web/public/sbf-logo-print.png'), mime: 'image/png' },
+    { path: resolve(process.cwd(), 'apps/web/public/sbf-logo-print.png'), mime: 'image/png' },
+    { path: resolve(process.cwd(), '../web/public/sbf-logo.jpg'), mime: 'image/jpeg' },
+    { path: resolve(process.cwd(), 'apps/web/public/sbf-logo.jpg'), mime: 'image/jpeg' },
   ];
-  for (const p of candidates) {
-    if (existsSync(p)) {
-      cachedDefaultLogoDataUrl = `data:image/jpeg;base64,${readFileSync(p).toString('base64')}`;
+  for (const c of candidates) {
+    if (existsSync(c.path)) {
+      cachedDefaultLogoDataUrl = `data:${c.mime};base64,${readFileSync(c.path).toString('base64')}`;
       return cachedDefaultLogoDataUrl;
     }
   }
@@ -96,9 +98,9 @@ export function renderBillHtml({ company, bill, copyLabel, paperSize }: RenderBi
   const isEstimate = bill.docType === 'ESTIMATE';
   const isHardwareOrExport = bill.docType === 'SALE_HARDWARE' || bill.docType === 'SALE_EXPORT';
   const t = (bill.transport ?? {}) as Record<string, string>;
-  const effectiveLogo = company.logoDataUrl || defaultLogoDataUrl();
+  const effectiveLogo = defaultLogoDataUrl() || company.logoDataUrl;
   const logoHtml = effectiveLogo
-    ? `<img src="${effectiveLogo}" style="height:48px;width:48px;border-radius:50%;object-fit:cover;border:1px solid #d4af37;" />`
+    ? `<img src="${effectiveLogo}" style="height:58px;width:auto;display:block;object-fit:contain;" />`
     : company.code === 'BHAGAVATHI'
       ? sbfLogoSvg
       : safLogoSvg;
@@ -334,7 +336,7 @@ export function renderBillHtml({ company, bill, copyLabel, paperSize }: RenderBi
       </table>
 
       <div class="summary-strip">
-        <div>Total Items : ${bill.lines.length}</div>
+        <div>Total Products : ${bill.lines.length}</div>
         <div class="c">Total QTY : ${totalQty.toFixed(3)}</div>
         <div class="r">Net Amount : ${formatINR(bill.total)}</div>
       </div>
@@ -425,9 +427,9 @@ export function renderPartyStatementHtml({
   itemsSummary,
   bills,
 }: PartyStatementOptions): string {
-  const effectiveLogo = company.logoDataUrl || defaultLogoDataUrl();
+  const effectiveLogo = defaultLogoDataUrl() || company.logoDataUrl;
   const logoHtml = effectiveLogo
-    ? `<img src="${effectiveLogo}" style="height:52px;width:52px;border-radius:50%;object-fit:cover;border:1.5px solid #d4af37;" />`
+    ? `<img src="${effectiveLogo}" style="height:58px;width:auto;display:block;object-fit:contain;" />`
     : company.code === 'BHAGAVATHI'
       ? sbfLogoSvg
       : safLogoSvg;
@@ -513,15 +515,15 @@ export function renderPartyStatementHtml({
       </div>
     </div>
 
-    <h3>Items Purchased / Sold Summary</h3>
+    <h3>Products Purchased / Sold Summary</h3>
     <table>
-      <thead><tr><th class="c">#</th><th>Code</th><th>Item Name</th><th class="c">Activity</th><th class="r">Total Qty</th><th class="r">Last Rate</th><th class="r">Total Amt</th></tr></thead>
-      <tbody>${itemRows || '<tr><td colspan="7" class="c">No items in this period.</td></tr>'}</tbody>
+      <thead><tr><th class="c">#</th><th>Code</th><th>Product Name</th><th class="c">Activity</th><th class="r">Total Qty</th><th class="r">Last Rate</th><th class="r">Total Amt</th></tr></thead>
+      <tbody>${itemRows || '<tr><td colspan="7" class="c">No products in this period.</td></tr>'}</tbody>
     </table>
 
     <h3>Bills &amp; Transactions</h3>
     <table>
-      <thead><tr><th class="c">#</th><th>Bill No</th><th class="c">Date</th><th>Type</th><th>Items</th><th class="r">Total</th><th class="r">Pending</th><th class="c">Status</th></tr></thead>
+      <thead><tr><th class="c">#</th><th>Bill No</th><th class="c">Date</th><th>Type</th><th>Products</th><th class="r">Total</th><th class="r">Pending</th><th class="c">Status</th></tr></thead>
       <tbody>${billRows || '<tr><td colspan="8" class="c">No bills in this period.</td></tr>'}</tbody>
     </table>
 
@@ -556,9 +558,9 @@ export function renderPastBillsReportHtml(opts: {
   summary: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
 }): string {
   const { company, yearLabel, categoryLabel, bills, summary } = opts;
-  const effectiveLogo = company.logoDataUrl || defaultLogoDataUrl();
+  const effectiveLogo = defaultLogoDataUrl() || company.logoDataUrl;
   const logoHtml = effectiveLogo
-    ? `<img src="${effectiveLogo}" style="height:44px;width:44px;border-radius:50%;object-fit:cover;border:1px solid #d4af37;" />`
+    ? `<img src="${effectiveLogo}" style="height:54px;width:auto;display:block;object-fit:contain;" />`
     : company.code === 'BHAGAVATHI'
       ? sbfLogoSvg
       : safLogoSvg;
@@ -582,22 +584,22 @@ export function renderPastBillsReportHtml(opts: {
 
   return `<!doctype html><html><head><meta charset="utf-8"><style>
     @page { size: A4 portrait; margin: 10mm; }
-    body { font-family: 'Inter', 'Noto Sans Tamil', Arial, sans-serif; font-size: 9.5px; color: #111; margin: 0; }
-    .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #222; padding-bottom: 8px; margin-bottom: 10px; }
+    body { font-family: 'Inter', 'Noto Sans Tamil', Arial, sans-serif; font-size: 9.5px; color: #000; margin: 0; background: #fff; }
+    .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 10px; }
     .hdr-left { display: flex; align-items: center; gap: 10px; }
-    .co-name { font-size: 14px; font-weight: 800; }
-    .meta { display: flex; justify-content: space-between; background: #f8fafc; border: 1px solid #cbd5e1; padding: 6px 10px; border-radius: 4px; margin-bottom: 10px; font-size: 9.5px; }
+    .co-name { font-size: 14px; font-weight: 800; color: #000; }
+    .meta { display: flex; justify-content: space-between; background: #fff; border: 1px solid #333; padding: 6px 10px; border-radius: 4px; margin-bottom: 10px; font-size: 9.5px; color: #000; }
     table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #cbd5e1; padding: 4px 6px; }
+    th, td { border: 1px solid #444; padding: 4px 6px; }
     thead { display: table-header-group; }
-    thead th { background: #1e293b; color: #fff; font-weight: 700; text-align: left; }
-    tbody tr:nth-child(even) { background: #f8fafc; }
+    thead th { background: #1e293b; color: #fff; font-weight: 700; text-align: left; border-color: #1e293b; }
+    tbody tr, tbody td { background: #fff; color: #000; }
     .r { text-align: right; font-variant-numeric: tabular-nums; }
     .c { text-align: center; }
     .mono { font-family: monospace; font-weight: 600; }
-    .summary { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; border: 1px solid #cbd5e1; background: #f8fafc; padding: 8px 10px; border-radius: 4px; }
-    .sum-lbl { font-size: 8px; text-transform: uppercase; color: #475569; font-weight: 700; }
-    .sum-val { font-size: 11px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .summary { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; border: 1px solid #333; background: #fff; padding: 8px 10px; border-radius: 4px; color: #000; }
+    .sum-lbl { font-size: 8px; text-transform: uppercase; color: #111; font-weight: 700; }
+    .sum-val { font-size: 11px; font-weight: 800; color: #000; margin-top: 2px; font-variant-numeric: tabular-nums; }
   </style></head><body>
     <div class="hdr">
       <div class="hdr-left">
@@ -635,11 +637,144 @@ export function renderPastBillsReportHtml(opts: {
     <div class="summary">
       <div><div class="sum-lbl">Total Records</div><div class="sum-val">${bills.length}</div></div>
       <div><div class="sum-lbl">Total Net</div><div class="sum-val">₹ ${formatINR(summary.totalNet)}</div></div>
-      <div><div class="sum-lbl">Total Outstanding</div><div class="sum-val" style="color:#be123c">₹ ${formatINR(summary.totalOutstanding)}</div></div>
-      <div><div class="sum-lbl">Total Credit</div><div class="sum-val" style="color:#4338ca">₹ ${formatINR(summary.totalCredit)}</div></div>
-      <div><div class="sum-lbl">Total Cash</div><div class="sum-val" style="color:#047857">₹ ${formatINR(summary.totalCash)}</div></div>
+      <div><div class="sum-lbl">Total Outstanding</div><div class="sum-val">₹ ${formatINR(summary.totalOutstanding)}</div></div>
+      <div><div class="sum-lbl">Total Credit</div><div class="sum-val">₹ ${formatINR(summary.totalCredit)}</div></div>
+      <div><div class="sum-lbl">Total Cash</div><div class="sum-val">₹ ${formatINR(summary.totalCash)}</div></div>
     </div>
   </body></html>`;
+}
+
+export interface GenericReportColumn {
+  key: string;
+  header: string;
+  align?: 'left' | 'center' | 'right';
+}
+
+export function renderGenericReportHtml(opts: {
+  company: CompanyProfile;
+  title: string;
+  subtitle?: string;
+  columns: GenericReportColumn[];
+  rows: Record<string, string | number | null | undefined>[];
+  summaryItems?: { label: string; value: string; color?: string }[];
+  landscape?: boolean;
+}): string {
+  const { company, title, subtitle, columns, rows, summaryItems, landscape } = opts;
+  const effectiveLogo = defaultLogoDataUrl() || company.logoDataUrl;
+  const logoHtml = effectiveLogo
+    ? `<img src="${effectiveLogo}" style="height:52px;width:auto;display:block;object-fit:contain;" />`
+    : company.code === 'BHAGAVATHI'
+      ? sbfLogoSvg
+      : safLogoSvg;
+  const companyAddr = Array.isArray(company.addressLines) ? company.addressLines.map(String) : [];
+  const companyPhones = Array.isArray(company.phones) ? company.phones.map(String) : [];
+
+  const ths = columns
+    .map((c) => {
+      const cls = c.align === 'right' ? 'r' : c.align === 'center' ? 'c' : '';
+      return `<th class="${cls}">${esc(c.header)}</th>`;
+    })
+    .join('');
+
+  const bodyRows = rows
+    .map((r) => {
+      const tds = columns
+        .map((c) => {
+          const raw = r[c.key];
+          const val = raw === null || raw === undefined ? '' : String(raw);
+          const isStatus = c.key === 'paymentStatus';
+          const cls = c.align === 'right' ? 'r' : c.align === 'center' ? 'c' : '';
+          if (isStatus) {
+            return `<td class="${cls}" style="font-weight:700;color:#000">${esc(val)}</td>`;
+          }
+          const isDate = c.key === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(val);
+          const isMoney =
+            !isDate &&
+            c.align === 'right' &&
+            c.key !== 'gstPercent' &&
+            c.key !== 'sno' &&
+            /^-?\d+\.\d{2}$/.test(val);
+          const display = isDate ? formatDate(val) : isMoney ? formatINR(val) : val;
+          return `<td class="${cls}">${esc(display)}</td>`;
+        })
+        .join('');
+      return `<tr>${tds}</tr>`;
+    })
+    .join('');
+
+  const sumHtml = summaryItems?.length
+    ? `<div class="summary">${summaryItems
+        .map(
+          (s) =>
+            `<div><div class="sum-lbl">${esc(s.label)}</div><div class="sum-val"${s.color ? ` style="color:${esc(s.color)}"` : ''}>${esc(s.value)}</div></div>`,
+        )
+        .join('')}</div>`
+    : '';
+
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    @page { size: ${landscape ? 'A4 landscape' : 'A4 portrait'}; margin: 8mm; }
+    body { font-family: 'Inter', 'Noto Sans Tamil', Arial, sans-serif; font-size: ${landscape ? '8.5px' : '9.5px'}; color: #000; margin: 0; background: #fff; }
+    .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #000; padding-bottom: 7px; margin-bottom: 8px; }
+    .hdr-left { display: flex; align-items: center; gap: 10px; }
+    .co-name { font-size: 14px; font-weight: 800; letter-spacing: 0.2px; color: #000; }
+    .co-sub { font-size: 8.5px; color: #111; line-height: 1.35; }
+    .meta { display: flex; justify-content: space-between; background: #fff; border: 1px solid #333; padding: 5px 10px; border-radius: 4px; margin-bottom: 8px; font-size: 8.5px; color: #000; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #444; padding: 3.5px 5px; }
+    thead { display: table-header-group; }
+    thead th { background: #1e293b; color: #fff; font-weight: 700; text-align: left; font-size: 8px; text-transform: uppercase; letter-spacing: 0.25px; border-color: #1e293b; }
+    tbody tr, tbody td { background: #fff; color: #000; }
+    .r { text-align: right; font-variant-numeric: tabular-nums; }
+    .c { text-align: center; }
+    .summary { display: grid; grid-template-columns: repeat(${Math.max(1, summaryItems?.length ?? 1)}, 1fr); gap: 8px; margin-top: 10px; border: 1px solid #333; background: #fff; padding: 7px 10px; border-radius: 4px; color: #000; }
+    .sum-lbl { font-size: 7.5px; text-transform: uppercase; color: #111; font-weight: 700; }
+    .sum-val { font-size: 10.5px; font-weight: 800; color: #000; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  </style></head><body>
+    <div class="hdr">
+      <div class="hdr-left">
+        ${logoHtml}
+        <div>
+          <div class="co-name">${esc(company.name.toUpperCase())}</div>
+          <div class="co-sub">
+            ${esc(companyAddr.join(', '))}${company.gstin ? ` · GSTIN: <b>${esc(company.gstin)}</b>` : ''}${companyPhones.length ? ` · Ph: ${esc(companyPhones.join(', '))}` : ''}
+          </div>
+        </div>
+      </div>
+      <div style="text-align:right">
+        <div style="font-size:12px;font-weight:800;text-transform:uppercase;">${esc(title)}</div>
+        ${subtitle ? `<div style="font-size:8.5px;color:#475569;">${esc(subtitle)}</div>` : ''}
+      </div>
+    </div>
+    <div class="meta">
+      <div><b>Report:</b> ${esc(title)} · <b>Rows:</b> ${rows.length}</div>
+      <div><b>Printed:</b> ${formatDate(new Date())}</div>
+    </div>
+    <table>
+      <thead><tr>${ths}</tr></thead>
+      <tbody>${bodyRows || `<tr><td colspan="${columns.length}" class="c">No records in this period.</td></tr>`}</tbody>
+    </table>
+    ${sumHtml}
+  </body></html>`;
+}
+
+export async function renderReportPdfBuffer(html: string, landscape = false): Promise<Buffer> {
+  const browser = await getBrowser();
+  const page = await browser.newPage();
+  try {
+    await page.setContent(html, { waitUntil: 'load' });
+    const pdf = await page.pdf({
+      format: 'A4',
+      landscape,
+      printBackground: true,
+      displayHeaderFooter: true,
+      headerTemplate: '<span></span>',
+      footerTemplate: '<div style="font-size:8px;width:100%;text-align:right;padding-right:10mm;color:#555;">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+      margin: { top: '8mm', right: '8mm', bottom: '12mm', left: '8mm' },
+    });
+    return Buffer.from(pdf);
+  } finally {
+    await page.close();
+  }
 }
 
 export async function renderBillsPdf(pagesHtml: string[], paperSize: 'A4' | 'HALF_A4'): Promise<Buffer> {

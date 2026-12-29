@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDate, formatINR } from '@ubi/shared';
 import { Send } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { Badge, Button, Card } from '../components/ui';
+import { Badge, Button, Card, ShortcutBadge } from '../components/ui';
 
 interface OverdueItem {
   ledgerId: string;
@@ -82,7 +82,10 @@ export function RemindersPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-ink">WhatsApp Payment Reminders (Phase 2)</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-ink">WhatsApp Payment Reminders (Phase 2)</h1>
+            <ShortcutBadge keys="Alt + 0" />
+          </div>
           <p className="text-xs text-muted">Owner-approved reminders via Meta Cloud API · Utility templates only (BR-14, FR-W1..W9)</p>
         </div>
         <Button onClick={approveAndSend}>
@@ -101,8 +104,8 @@ export function RemindersPage() {
               <th className="px-2 py-2">Party</th>
               <th className="px-2 py-2">WhatsApp</th>
               <th className="px-2 py-2">Oldest Bill</th>
-              <th className="px-2 py-2 text-right">Overdue Days</th>
-              <th className="px-2 py-2 text-right">Pending</th>
+              <th className="px-2 py-2 text-left">Overdue Days</th>
+              <th className="px-2 py-2 text-left">Pending</th>
               <th className="px-2 py-2">Status</th>
             </tr>
           </thead>
@@ -128,8 +131,8 @@ export function RemindersPage() {
                 </td>
                 <td className="px-2 py-2 font-mono">{it.whatsappNumber || '—'}</td>
                 <td className="px-2 py-2 tabular-nums">{formatDate(it.oldestBillDate)}</td>
-                <td className="px-2 py-2 text-right tabular-nums">{it.maxOverdueDays}d</td>
-                <td className="px-2 py-2 text-right tabular-nums font-bold">₹ {formatINR(it.pendingAmount)}</td>
+                <td className="px-2 py-2 text-left tabular-nums">{it.maxOverdueDays}d</td>
+                <td className="px-2 py-2 text-left tabular-nums font-bold">₹ {formatINR(it.pendingAmount)}</td>
                 <td className="px-2 py-2">
                   {it.doNotRemind ? (
                     <Badge tone="danger">Do Not Remind</Badge>
@@ -163,7 +166,7 @@ export function RemindersPage() {
               <th className="px-2 py-2">Date</th>
               <th className="px-2 py-2">Party</th>
               <th className="px-2 py-2">Bills</th>
-              <th className="px-2 py-2 text-right">Amount</th>
+              <th className="px-2 py-2 text-left">Amount</th>
               <th className="px-2 py-2">Status</th>
             </tr>
           </thead>
@@ -173,7 +176,7 @@ export function RemindersPage() {
                 <td className="px-2 py-1.5 tabular-nums">{formatDate(new Date(m.createdAt))}</td>
                 <td className="px-2 py-1.5 font-medium">{m.partyName}</td>
                 <td className="px-2 py-1.5">{m.billNumbers}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">₹ {formatINR(m.pendingAmount)}</td>
+                <td className="px-2 py-1.5 text-left tabular-nums">₹ {formatINR(m.pendingAmount)}</td>
                 <td className="px-2 py-1.5"><Badge tone={m.status === 'FAILED' ? 'danger' : 'info'}>{m.status}</Badge></td>
               </tr>
             ))}

@@ -1,8 +1,9 @@
 // # Root React Router & Lazy-Loaded Feature Routes (Auth -> Company Select -> AppShell)
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from './lib/api';
+import { subscribeDataChanged } from './lib/sync';
 import type { MeDto } from './lib/types';
 import { AppShell } from './components/AppShell';
 import { LoginPage } from './features/LoginPage';
@@ -25,16 +26,45 @@ const TaxConfigPage = React.lazy(() => import('./features/MorePages').then((m) =
 const SeriesPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.SeriesPage })));
 const CompanySettingsPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.CompanySettingsPage })));
 const AuditLogPage = React.lazy(() => import('./features/MorePages').then((m) => ({ default: m.AuditLogPage })));
+const MobileViewPage = React.lazy(() => import('./features/MobileViewPage').then((m) => ({ default: m.MobileViewPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: (count, err) => !(err instanceof ApiError && err.status === 401) && count < 1,
-      staleTime: 30_000,
-      refetchOnWindowFocus: false,
+      staleTime: 0,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
     },
   },
 });
+
+function DataSyncBridge() {
+  const qc = useQueryClient();
+  React.useEffect(() => {
+    const unsub = subscribeDataChanged((kind) => {
+      if (kind === 'session') {
+        qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+        void qc.refetchQueries({ queryKey: ['me'] });
+        void qc.invalidateQueries();
+      } else {
+        void qc.invalidateQueries();
+      }
+    });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void qc.invalidateQueries({ queryKey: ['me'] });
+        void qc.invalidateQueries();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      unsub();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [qc]);
+  return null;
+}
 
 function useMe() {
   return useQuery({
@@ -64,6 +94,7 @@ function RequireCompany() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <DataSyncBridge />
       <BrowserRouter>
         <React.Suspense fallback={<div className="p-6 text-sm text-muted">Loading…</div>}>
         <Routes>
@@ -76,6 +107,7 @@ export function App() {
               </RequireAuth>
             }
           />
+          <Route path="/mobile" element={<MobileViewPage />} />
           <Route element={<RequireCompany />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/sales" element={<SalesPage />} />

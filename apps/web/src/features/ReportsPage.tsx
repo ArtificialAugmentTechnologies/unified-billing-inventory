@@ -2,11 +2,11 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Decimal, formatDate, formatINR, PURCHASE_DOC_TYPES, SALES_DOC_TYPES } from '@ubi/shared';
-import { Download, Printer } from 'lucide-react';
+import { Download, FileText, Printer } from 'lucide-react';
 import { apiDownload, apiFetch } from '../lib/api';
-import { getCachedLedgers, syncLedgersCache } from '../lib/cache';
-import type { LedgerDto, MeDto } from '../lib/types';
-import { Badge, Button, Card, Input, Select } from '../components/ui';
+import { getCachedLedgers, subscribeSnapshotRefresh, syncLedgersCache } from '../lib/cache';
+import type { CompanyProfileDto, LedgerDto, MeDto } from '../lib/types';
+import { Button, Card, Input, Modal, PartySearchSelect, Select, ShortcutBadge } from '../components/ui';
 
 type ReportTab = 'all-series' | 'taxwise-sales' | 'hsn-summary' | 'sales-register' | 'purchase-register' | 'day-book';
 
@@ -30,12 +30,18 @@ export function ReportsPage() {
   const [to, setTo] = React.useState('');
   const [partyId, setPartyId] = React.useState('');
   const [ledgers, setLedgers] = React.useState<LedgerDto[]>([]);
+  const [printOpen, setPrintOpen] = React.useState(false);
+  const [pdfBusy, setPdfBusy] = React.useState(false);
 
   React.useEffect(() => {
     if (!company) return;
     void getCachedLedgers(company).then((l) => { if (l.length) setLedgers(l); });
     void syncLedgersCache(company).then(setLedgers).catch(() => null);
-  }, [company]);
+    return subscribeSnapshotRefresh(() => {
+      void syncLedgersCache(company).then(setLedgers).catch(() => null);
+      void qc.invalidateQueries({ queryKey: ['report'] });
+    });
+  }, [company, qc]);
 
   const qs = new URLSearchParams();
   if (from) qs.set('from', from);
@@ -43,14 +49,56 @@ export function ReportsPage() {
   if (partyId) qs.set('partyId', partyId);
   const qsStr = qs.toString();
 
+  const companyQuery = useQuery({
+    queryKey: ['company', company],
+    queryFn: () => apiFetch<CompanyProfileDto>('/company'),
+    enabled: !!company,
+  });
+  const co = companyQuery.data;
+
   const q = useQuery({
     queryKey: ['report', reportType, from, to, partyId],
     queryFn: () => apiFetch<{ items: Record<string, string | number>[] }>(`/reports/${reportType}?${qsStr}`),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
 
   const rows = q.data?.items ?? [];
   const visibleCols = rows[0] ? Object.keys(rows[0]).filter((k) => k !== 'id') : [];
   const currentLabel = REPORT_OPTIONS.find((o) => o.id === reportType)?.label ?? 'Report';
+
+  const COL_LABELS: Record<string, string> = {
+    sno: 'SNo',
+    date: 'Date',
+    billNumber: 'Bill No',
+    docType: 'Type',
+    partyName: 'Party Name',
+    gstin: 'GSTIN',
+    taxable: 'Taxable',
+    cgst: 'CGST',
+    sgst: 'SGST',
+    igst: 'IGST',
+    roundOff: 'Round Off',
+    total: 'Total',
+    amount: 'Amount',
+    paymentStatus: 'Status',
+    gst18Taxable: '18% Taxable',
+    gst5Taxable: '5% Taxable',
+    exemptTaxable: 'Exempt',
+    otherTaxable: 'Other',
+    hsn: 'HSN',
+    gstPercent: 'GST %',
+    totalTax: 'Total Tax',
+    refNo: 'Ref No',
+    state: 'State',
+    type: 'Type',
+    party: 'Party',
+  };
+  const NUM_COLS = new Set([
+    'taxable', 'cgst', 'sgst', 'igst', 'roundOff', 'total', 'amount', 'totalTax',
+    'gst18Taxable', 'gst5Taxable', 'exemptTaxable', 'otherTaxable', 'gstPercent',
+  ]);
+  const colAlign = () => 'text-left';
 
   function openRow(r: Record<string, string | number>) {
     const id = typeof r.id === 'string' ? r.id : '';
@@ -72,25 +120,52 @@ export function ReportsPage() {
   }
 
   return (
-    <div className="flex h-[calc(100dvh-90px)] flex-col gap-3 overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+    <div className="flex h-[calc(100dvh-74px)] flex-col gap-3 overflow-hidden print:h-auto print:overflow-visible">
+      {/* Print-Only Company Header with SBF Logo */}
+      <div className="hidden print:flex items-center justify-between border-b-2 border-slate-800 pb-3 mb-2">
+        <div className="flex items-center gap-3">
+          <img src="/sbf-logo-print.png" alt="SBF" className="h-14 w-auto object-contain" />
+          <div>
+            <div className="text-lg font-extrabold uppercase text-slate-900">
+              {co?.name ?? (company === 'BHAGAVATHI' ? 'Sri Bhagavathi Fittings' : 'Sri Angalamman Fittings')}
+            </div>
+            {co?.addressLines?.length ? (
+              <div className="text-xs text-slate-700">{co.addressLines.join(', ')}</div>
+            ) : null}
+            <div className="text-xs text-slate-700">
+              {co?.gstin ? `GSTIN: ${co.gstin}` : ''}
+              {co?.phones?.length ? ` · Ph: ${co.phones.join(', ')}` : ''}
+            </div>
+          </div>
+        </div>
+        <div className="text-right text-xs text-slate-700">
+          <div className="text-sm font-bold text-slate-900">{currentLabel}</div>
+          <div>
+            {from || to ? `Period: ${from || 'Start'} to ${to || 'Today'}` : 'Period: All Dates'}
+          </div>
+          <div>Printed: {formatDate(new Date())}</div>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 no-print">
         <div>
-          <h1 className="text-xl font-bold text-ink">Reports &amp; GST Summaries</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-ink">Reports &amp; GST Summaries</h1>
+            <ShortcutBadge keys="Alt + 8" />
+          </div>
           <p className="text-xs text-muted">All transactions in one series, or filter by TaxWise Sales, HSN Summary &amp; Registers</p>
         </div>
         <div className="no-print flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" onClick={() => window.print()}>
+          <Button size="sm" variant="secondary" onClick={() => setPrintOpen(true)}>
             <Printer className="h-3.5 w-3.5" /> Print
           </Button>
-          {reportType !== 'day-book' && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => apiDownload(`/reports/${reportType}?format=xlsx&${qsStr}`, `${reportType}.xlsx`)}
-            >
-              <Download className="h-3.5 w-3.5" /> Export Excel
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => apiDownload(`/reports/${reportType}?format=xlsx&${qsStr}`, `${reportType}.xlsx`)}
+          >
+            <Download className="h-3.5 w-3.5" /> Export Excel
+          </Button>
         </div>
       </div>
 
@@ -101,12 +176,13 @@ export function ReportsPage() {
               <option key={o.id} value={o.id}>{o.label}</option>
             ))}
           </Select>
-          <Select label="Party" value={partyId} onChange={(e) => setPartyId(e.target.value)}>
-            <option value="">All Parties (Overall)</option>
-            {ledgers.filter((l) => l.isActive).map((l) => (
-              <option key={l.id} value={l.id}>{l.name}</option>
-            ))}
-          </Select>
+          <PartySearchSelect
+            label="Party"
+            value={partyId}
+            onChange={(id) => setPartyId(id)}
+            options={ledgers.filter((l) => l.isActive)}
+            allLabel="All Parties (Overall)"
+          />
           <Input label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           <Input label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>
@@ -118,11 +194,11 @@ export function ReportsPage() {
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full border-collapse text-xs">
-            <thead className="sticky top-0 z-10 bg-zebra shadow-sm">
-              <tr className="border-b border-border bg-zebra text-left text-muted">
+            <thead className="sticky top-0 z-10 shadow-sm">
+              <tr className="text-[11px] font-bold uppercase tracking-wider">
                 {visibleCols.map((k) => (
-                  <th key={k} className="px-2.5 py-2 capitalize">
-                    {k.replace(/([A-Z])/g, ' $1')}
+                  <th key={k} className={`px-3 py-2.5 ${colAlign()}`}>
+                    {COL_LABELS[k] ?? k.replace(/([A-Z])/g, ' $1')}
                   </th>
                 ))}
               </tr>
@@ -134,14 +210,16 @@ export function ReportsPage() {
                   <tr
                     key={i}
                     onClick={() => clickable && openRow(r)}
-                    className={`border-b border-border hover:bg-zebra ${clickable ? 'cursor-pointer' : ''}`}
+                    className={`border-b border-border ${clickable ? 'cursor-pointer' : ''}`}
                   >
                     {visibleCols.map((k) => {
                       const v = r[k];
                       if (k === 'paymentStatus') {
                         return (
-                          <td key={k} className="px-2.5 py-1.5">
-                            <Badge tone={v === 'Paid' ? 'success' : 'warning'}>{String(v)}</Badge>
+                          <td key={k} className="px-3 py-1.5 text-left">
+                            <span className={`font-bold ${v === 'Paid' ? 'text-emerald-700' : 'text-danger'}`}>
+                              {String(v)}
+                            </span>
                           </td>
                         );
                       }
@@ -155,7 +233,10 @@ export function ReportsPage() {
                         typeof v === 'string' &&
                         /^-?\d+\.\d{2}$/.test(v);
                       return (
-                        <td key={k} className={`px-2.5 py-1.5 ${isNum ? 'text-right tabular-nums font-medium' : ''}`}>
+                        <td
+                          key={k}
+                          className={`px-3 py-1.5 ${colAlign()} ${isNum || NUM_COLS.has(k) ? 'tabular-nums font-medium' : ''} ${k === 'date' ? 'tabular-nums' : ''} ${k === 'billNumber' || k === 'refNo' ? 'font-mono' : ''}`}
+                        >
                           {isDate ? formatDate(v) : isNum ? formatINR(v) : String(v ?? '')}
                         </td>
                       );
@@ -201,31 +282,67 @@ export function ReportsPage() {
           }
 
           return (
-            <div className="grid shrink-0 grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-              <div className="px-4 py-2.5">
+            <div className="grid shrink-0 grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-5 sm:divide-x sm:divide-y-0">
+              <div className="px-4 py-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net ({rows.length} rows)</div>
                 <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalNet.toFixed(2))}</div>
               </div>
-              <div className="px-4 py-2.5">
+              <div className="px-4 py-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Taxable</div>
                 <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(totalTaxable.toFixed(2))}</div>
               </div>
-              <div className="px-4 py-2.5">
+              <div className="px-4 py-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total GST</div>
                 <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(totalGst.toFixed(2))}</div>
               </div>
-              <div className="px-4 py-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Paid / Pending</div>
-                <div className="mt-0.5 text-sm font-extrabold tabular-nums">
-                  <span className="text-success">₹ {formatINR(paidNet.toFixed(2))}</span>
-                  <span className="mx-1 text-muted">/</span>
-                  <span className="text-danger">₹ {formatINR(pendingNet.toFixed(2))}</span>
-                </div>
+              <div className="px-4 py-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Pending</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-danger">₹ {formatINR(pendingNet.toFixed(2))}</div>
+              </div>
+              <div className="px-4 py-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Paid</div>
+                <div className="mt-0.5 text-lg font-extrabold tabular-nums text-emerald-700">₹ {formatINR(paidNet.toFixed(2))}</div>
               </div>
             </div>
           );
         })()}
       </div>
+
+      <Modal open={printOpen} title={`Print & Download — ${currentLabel}`} onClose={() => setPrintOpen(false)}>
+        <div className="space-y-4">
+          <p className="text-xs text-muted">
+            Choose to print this report directly or download a formatted A4 PDF with your company logo, GSTIN, and summary totals.
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setPrintOpen(false);
+                setTimeout(() => window.print(), 120);
+              }}
+            >
+              <Printer className="h-3.5 w-3.5" /> Print Page
+            </Button>
+            <Button
+              size="sm"
+              disabled={pdfBusy}
+              onClick={async () => {
+                setPdfBusy(true);
+                try {
+                  const sep = qsStr ? `&${qsStr}` : '';
+                  await apiDownload(`/reports/${reportType}?format=pdf${sep}`, `${reportType}.pdf`);
+                  setPrintOpen(false);
+                } finally {
+                  setPdfBusy(false);
+                }
+              }}
+            >
+              <FileText className="h-3.5 w-3.5" /> {pdfBusy ? 'Generating PDF…' : 'Download as PDF'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

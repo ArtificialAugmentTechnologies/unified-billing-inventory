@@ -16,19 +16,22 @@ import type { TaxMode } from '@ubi/shared';
 import {
   ClipboardPaste,
   Copy,
+  Download,
   FileText,
   Mail,
   MessageSquare,
   Package,
   Plus,
   Printer,
+  Search,
   Trash2,
   Truck,
 } from 'lucide-react';
-import { apiFetch, isServerReachable, subscribeConnection } from '../lib/api';
-import { getCachedItems, getCachedLedgers, syncItemsCache, syncLedgersCache } from '../lib/cache';
+import { apiDownload, apiFetch, isServerReachable, subscribeConnection } from '../lib/api';
+import { formatPlaceOfSupply, loadAddonDefaults } from '../lib/addonDefaults';
+import { getCachedItems, getCachedLedgers, subscribeSnapshotRefresh, syncItemsCache, syncLedgersCache } from '../lib/cache';
 import type { ItemDto, LedgerDto, MeDto } from '../lib/types';
-import { Badge, Button, Input, Modal, Select } from '../components/ui';
+import { Badge, Button, Input, Modal, PartySearchSelect, Select, ShortcutBadge } from '../components/ui';
 
 interface GridLine {
   itemId: string;
@@ -41,6 +44,8 @@ interface GridLine {
   unit: string;
   rate: string;
   discountPct: string;
+  discountAmt: string;
+  discountMode: 'pct' | 'amt';
 }
 
 const emptyLine = (): GridLine => ({
@@ -54,7 +59,40 @@ const emptyLine = (): GridLine => ({
   unit: '',
   rate: '0.00',
   discountPct: '0',
+  discountAmt: '0.00',
+  discountMode: 'pct',
 });
+
+function calcDiscAmtFromPct(qty: string, rate: string, pct: string): string {
+  const gross = new Decimal(qty || 0).times(rate || 0);
+  const p = Number(pct);
+  const safePct = Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : 0;
+  return gross.times(safePct).div(100).toFixed(2);
+}
+
+function recalcLineDiscount(row: GridLine, nextQty?: string, nextRate?: string): GridLine {
+  const q = nextQty ?? row.qty;
+  const r = nextRate ?? row.rate;
+  const gross = new Decimal(q || 0).times(r || 0);
+  if (row.discountMode === 'amt') {
+    const rawAmt = Number(row.discountAmt);
+    const safeAmt = Number.isFinite(rawAmt) ? Math.max(0, Math.min(gross.toNumber(), rawAmt)) : 0;
+    const pct = gross.gt(0) ? (safeAmt / gross.toNumber()) * 100 : 0;
+    return {
+      ...row,
+      qty: q,
+      rate: r,
+      discountAmt: safeAmt.toFixed(2),
+      discountPct: gross.gt(0) ? Number(pct.toFixed(2)).toString() : '0',
+    };
+  }
+  return {
+    ...row,
+    qty: q,
+    rate: r,
+    discountAmt: calcDiscAmtFromPct(q, r, row.discountPct),
+  };
+}
 
 interface BillDto {
   id: string;
@@ -69,6 +107,8 @@ interface BillDto {
   counter: string;
   saleType: 'RETAIL' | 'WHOLESALE' | 'EXPORT';
   creditCash: 'CREDIT' | 'CASH';
+  freight?: string;
+  otherCharges?: string;
   received: string;
   pendingAmount?: string;
   paymentStatus?: 'OUTSTANDING' | 'PAID';
@@ -79,6 +119,11 @@ interface BillDto {
   sgst: string;
   igst: string;
   status: string;
+  quotationStatus?: 'PENDING' | 'CONVERTED' | 'LOST' | null;
+  validUntil?: string | null;
+  lostReason?: string | null;
+  convertedBillId?: string | null;
+  convertedFromId?: string | null;
   transport?: Record<string, string>;
   lines: {
     itemId: string;
@@ -137,6 +182,7 @@ export function SalesPage() {
 
   const [mode, setMode] = React.useState<'list' | 'entry'>(() => (sp.get('new') === '1' || sp.get('edit') ? 'entry' : 'list'));
   const [editingId, setEditingId] = React.useState<string | null>(() => sp.get('edit'));
+  const [convertSource, setConvertSource] = React.useState<BillDto | null>(null);
   const [printBill, setPrintBill] = React.useState<BillDto | null>(null);
   const [savedNotice, setSavedNotice] = React.useState<string | null>(null);
 
@@ -150,10 +196,12 @@ export function SalesPage() {
     const editParam = sp.get('edit');
     if (editParam) {
       setEditingId(editParam);
+      setConvertSource(null);
       setMode('entry');
       setSp({}, { replace: true });
     } else if (sp.get('new') === '1') {
       setEditingId(null);
+      setConvertSource(null);
       setMode('entry');
       setSp({}, { replace: true });
     }
@@ -166,11 +214,19 @@ export function SalesPage() {
       onNew={() => {
         setSavedNotice(null);
         setEditingId(null);
+        setConvertSource(null);
         setMode('entry');
       }}
       onEdit={(b) => {
         setSavedNotice(null);
         setEditingId(b.id);
+        setConvertSource(null);
+        setMode('entry');
+      }}
+      onConvertToSale={(b) => {
+        setSavedNotice(null);
+        setEditingId(null);
+        setConvertSource(b);
         setMode('entry');
       }}
       onPrint={(b) => setPrintBill(b)}
@@ -181,11 +237,16 @@ export function SalesPage() {
     <SalesEntry
       company={company ?? 'ANGALAMMAN'}
       editingId={editingId}
+      convertSource={convertSource}
       onDone={(saved) => {
+        setConvertSource(null);
         setMode('list');
         if (saved) setSavedNotice(`Saved bill ${saved.billNumber} (₹ ${formatINR(saved.total)})`);
       }}
-      onCancel={() => setMode('list')}
+      onCancel={() => {
+        setConvertSource(null);
+        setMode('list');
+      }}
     />
   );
 }
@@ -195,6 +256,7 @@ function SalesList({
   onDismissNotice,
   onNew,
   onEdit,
+  onConvertToSale,
   onPrint,
   printBill,
   onClosePrint,
@@ -203,6 +265,7 @@ function SalesList({
   onDismissNotice: () => void;
   onNew: () => void;
   onEdit: (b: BillDto) => void;
+  onConvertToSale: (b: BillDto) => void;
   onPrint: (b: BillDto) => void;
   printBill: BillDto | null;
   onClosePrint: () => void;
@@ -222,12 +285,19 @@ function SalesList({
   const [ledgers, setLedgers] = React.useState<LedgerDto[]>([]);
   const [cancelTarget, setCancelTarget] = React.useState<BillDto | null>(null);
   const [cancelReason, setCancelReason] = React.useState('');
+  const [lostTarget, setLostTarget] = React.useState<BillDto | null>(null);
+  const [lostReason, setLostReason] = React.useState('');
+  const [detailOrder, setDetailOrder] = React.useState<BillDto | null>(null);
 
   React.useEffect(() => {
     if (!company) return;
     void getCachedLedgers(company).then((l) => { if (l.length) setLedgers(l); });
     void syncLedgersCache(company).then(setLedgers).catch(() => null);
-  }, [company]);
+    return subscribeSnapshotRefresh(() => {
+      void syncLedgersCache(company).then(setLedgers).catch(() => null);
+      void qc.invalidateQueries({ queryKey: ['sales'] });
+    });
+  }, [company, qc]);
 
   const listQ = useQuery({
     queryKey: ['sales', q, docType, partyId, paymentStatus, creditCash, from, to, page],
@@ -246,6 +316,8 @@ function SalesList({
         summary?: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
       }>(`/sales?${p}`);
     },
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
 
   React.useEffect(() => {
@@ -262,13 +334,31 @@ function SalesList({
     setCancelTarget(null);
     setCancelReason('');
     await qc.invalidateQueries({ queryKey: ['sales'] });
+    await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+    await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+    await qc.invalidateQueries({ queryKey: ['past-bills'] });
+  }
+
+  async function doMarkLost(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lostTarget) return;
+    await apiFetch(`/sales/${lostTarget.id}/mark-lost`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: lostReason.trim() || undefined }),
+    });
+    setLostTarget(null);
+    setLostReason('');
+    await qc.invalidateQueries({ queryKey: ['sales'] });
   }
 
   return (
-    <div className="flex h-[calc(100dvh-90px)] flex-col gap-2 overflow-hidden">
+    <div className="flex h-[calc(100dvh-74px)] flex-col gap-2 overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-ink">{t('sales.title')}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-ink">{t('sales.title')}</h1>
+            <ShortcutBadge keys="Alt + 1" />
+          </div>
           <p className="text-xs text-muted">{listQ.data ? `${listQ.data.total} document(s)` : t('app.loading')}</p>
         </div>
         <Button onClick={onNew}>
@@ -286,12 +376,13 @@ function SalesList({
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
         <div className="grid shrink-0 grid-cols-2 items-end gap-2 p-2.5 sm:grid-cols-4 lg:grid-cols-7">
           <Input label="Search Bill No / Party" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. 386 or Murugan" />
-          <Select label="Party" value={partyId} onChange={(e) => setPartyId(e.target.value)}>
-            <option value="">All Parties</option>
-            {ledgers.filter((l) => l.isActive).map((l) => (
-              <option key={l.id} value={l.id}>{l.name}</option>
-            ))}
-          </Select>
+          <PartySearchSelect
+            label="Party"
+            value={partyId}
+            onChange={(id) => setPartyId(id)}
+            options={ledgers.filter((l) => l.isActive)}
+            allLabel="All Parties"
+          />
           <Select label="Document Type" value={docType} onChange={(e) => setDocType(e.target.value)}>
             <option value="">All Sales Docs</option>
             {SALES_DOC_TYPES.map((t) => (
@@ -330,47 +421,109 @@ function SalesList({
                 <th className="px-3 py-2">Type</th>
                 <th className="px-3 py-2">Mode</th>
                 <th className="px-3 py-2">Party</th>
-                <th className="px-3 py-2 text-right">Total</th>
-                <th className="px-3 py-2 text-right">Received</th>
-                <th className="px-3 py-2 text-right">Pending</th>
-                <th className="px-3 py-2 text-right">Actions</th>
+                <th className="px-3 py-2 text-left">Total</th>
+                <th className="px-3 py-2 text-left">Received</th>
+                <th className="px-3 py-2 text-left">Pending</th>
+                <th className="px-3 py-2 text-left"></th>
+                <th className="px-3 py-2 text-left">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {(listQ.data?.items ?? []).map((b) => (
-                <tr
-                  key={b.id}
-                  onClick={() => onEdit(b)}
-                  className="cursor-pointer border-b border-border even:bg-zebra/40 hover:bg-zebra"
-                >
-                  <td className="px-3 py-2 font-mono text-xs font-semibold">{b.billNumber}</td>
-                  <td className="px-3 py-2 tabular-nums text-xs">{formatDate(b.date)}</td>
-                  <td className="px-3 py-2"><Badge>{b.docType.replaceAll('_', ' ')}</Badge></td>
-                  <td className="px-3 py-2">
-                    <Badge tone={b.creditCash === 'CASH' ? 'success' : 'info'}>{b.creditCash}</Badge>
-                  </td>
-                  <td className="px-3 py-2 font-medium">{b.partyName}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(b.total)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-success font-medium">₹ {formatINR(b.received)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-medium">
-                    {b.paymentStatus === 'OUTSTANDING' ? (
-                      <span className="text-danger">₹ {formatINR(b.pendingAmount ?? b.total)}</span>
-                    ) : (
-                      <span className="text-muted">₹ 0.00</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex justify-end gap-1.5">
-                      <Button size="sm" variant="secondary" onClick={() => onPrint(b)} className="whitespace-nowrap">
-                        <Printer className="h-3.5 w-3.5" /> Print
-                      </Button>
-                      <Button size="sm" variant="secondary" onClick={() => onEdit(b)}>Edit</Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {(listQ.data?.items ?? []).map((b) => {
+                const isQuote = b.docType === 'QUOTATION' || b.docType === 'ESTIMATE';
+                const isOrder = b.docType === 'SALES_ORDER' || b.docType === 'DELIVERY_CHALLAN';
+                const qStatus = b.quotationStatus ?? 'PENDING';
+                const isPendingQuote = isQuote && qStatus === 'PENDING';
+                const isConvertedOrder = isOrder && (!!b.convertedBillId || b.quotationStatus === 'CONVERTED');
+                return (
+                  <tr
+                    key={b.id}
+                    onClick={() => {
+                      if (!isQuote || isPendingQuote) onEdit(b);
+                    }}
+                    className={`${!isQuote || isPendingQuote ? 'cursor-pointer' : ''} border-b border-border even:bg-zebra/40 hover:bg-zebra`}
+                  >
+                    <td className="px-3 py-2 font-mono text-xs font-semibold whitespace-nowrap">
+                      <div>{b.billNumber}</div>
+                      {isQuote && b.validUntil && (
+                        <div className="text-[10px] font-normal text-muted">Valid: {formatDate(b.validUntil)}</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums text-xs whitespace-nowrap">{formatDate(b.date)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <div className="flex flex-nowrap items-center gap-1.5">
+                        <Badge>{b.docType.replaceAll('_', ' ')}</Badge>
+                        {isQuote && (
+                          <span
+                            className={`text-xs font-bold ${
+                              qStatus === 'CONVERTED'
+                                ? 'text-emerald-700'
+                                : qStatus === 'LOST'
+                                  ? 'text-muted'
+                                  : 'text-danger'
+                            }`}
+                          >
+                            {qStatus === 'CONVERTED' ? 'Converted' : qStatus === 'LOST' ? 'Lost' : 'Pending'}
+                          </span>
+                        )}
+                        {isConvertedOrder && (
+                          <span className="text-xs font-bold text-emerald-700">Converted</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <Badge tone={b.creditCash === 'CASH' ? 'success' : 'info'}>{b.creditCash}</Badge>
+                    </td>
+                    <td className="px-3 py-2 font-medium">{b.partyName}</td>
+                    <td className="px-3 py-2 text-left tabular-nums font-semibold whitespace-nowrap">₹ {formatINR(b.total)}</td>
+                    <td className="px-3 py-2 text-left tabular-nums text-success font-medium whitespace-nowrap">
+                      {isQuote ? <span className="text-muted">—</span> : `₹ ${formatINR(b.received)}`}
+                    </td>
+                    <td className="px-3 py-2 text-left tabular-nums font-medium whitespace-nowrap">
+                      {isQuote ? (
+                        <span className="text-muted">—</span>
+                      ) : b.paymentStatus === 'OUTSTANDING' ? (
+                        <span className="text-danger">₹ {formatINR(b.pendingAmount ?? b.total)}</span>
+                      ) : (
+                        <span className="text-muted">₹ 0.00</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-left whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      {isPendingQuote ? (
+                        <div className="flex flex-nowrap justify-start gap-1.5">
+                          <Button size="sm" onClick={() => onConvertToSale(b)} className="whitespace-nowrap">
+                            Convert to Sale
+                          </Button>
+                          <Button size="sm" variant="danger" onClick={() => setLostTarget(b)} className="whitespace-nowrap">
+                            Mark as Lost
+                          </Button>
+                        </div>
+                      ) : isOrder && !isConvertedOrder ? (
+                        <div className="flex flex-nowrap justify-start gap-1.5">
+                          <Button size="sm" variant="secondary" onClick={() => setDetailOrder(b)} className="whitespace-nowrap">
+                            Details
+                          </Button>
+                          <Button size="sm" onClick={() => onConvertToSale(b)} className="whitespace-nowrap">
+                            Convert to Sale
+                          </Button>
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="px-3 py-2 text-left whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex flex-nowrap justify-start gap-1.5">
+                        <Button size="sm" variant="secondary" onClick={() => onPrint(b)} className="whitespace-nowrap">
+                          <Printer className="h-3.5 w-3.5" /> Print
+                        </Button>
+                        {(!isQuote || isPendingQuote) && (
+                          <Button size="sm" variant="secondary" onClick={() => onEdit(b)}>Edit</Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
               {!listQ.data?.items.length && (
-                <tr><td colSpan={9} className="px-3 py-8 text-center text-muted">No bills yet. Click "New Sales Bill" to start.</td></tr>
+                <tr><td colSpan={10} className="px-3 py-8 text-center text-muted">No bills yet. Click "New Sales Bill" to start.</td></tr>
               )}
             </tbody>
           </table>
@@ -386,25 +539,43 @@ function SalesList({
                 <div className="flex items-center justify-between border-t border-border bg-surface px-4 py-1.5 text-xs text-muted">
                   <span>Page {page} of {totalPages} ({total} bills)</span>
                   <div className="flex gap-1.5">
-                    <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</Button>
-                    <Button size="sm" variant="secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label="Previous page"
+                      title="Previous page"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      &lt;
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label="Next page"
+                      title="Next page"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      &gt;
+                    </Button>
                   </div>
                 </div>
               )}
               <div className="grid shrink-0 grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-                <div className="px-4 py-2.5">
+                <div className="px-4 py-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Sales</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(sum?.totalNet ?? '0.00')}</div>
                 </div>
-                <div className="px-4 py-2.5">
+                <div className="px-4 py-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-danger">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
                 </div>
-                <div className="px-4 py-2.5">
+                <div className="px-4 py-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(sum?.totalCredit ?? '0.00')}</div>
                 </div>
-                <div className="px-4 py-2.5">
+                <div className="px-4 py-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Cash</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(sum?.totalCash ?? '0.00')}</div>
                 </div>
@@ -413,6 +584,62 @@ function SalesList({
           );
         })()}
       </div>
+
+      <Modal open={!!detailOrder} wide title={`${detailOrder?.docType.replaceAll('_', ' ') ?? 'Order'} Details — ${detailOrder?.billNumber ?? ''}`} onClose={() => setDetailOrder(null)}>
+        {detailOrder && (
+          <div className="space-y-3">
+            <div className="grid gap-2 rounded-lg border border-border bg-zebra/50 p-3 text-xs sm:grid-cols-4">
+              <div><div className="text-muted">Party</div><div className="font-bold text-ink">{detailOrder.partyName}</div></div>
+              <div><div className="text-muted">Date</div><div className="font-semibold tabular-nums">{formatDate(detailOrder.date)}</div></div>
+              <div><div className="text-muted">Mode</div><div className="font-semibold">{detailOrder.creditCash} · {detailOrder.saleType}</div></div>
+              <div><div className="text-muted">Total</div><div className="font-extrabold text-primary tabular-nums">₹ {formatINR(detailOrder.total)}</div></div>
+            </div>
+            <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-zebra text-left text-muted">
+                  <tr className="border-b border-border">
+                    <th className="px-2 py-1.5">SNo</th>
+                    <th className="px-2 py-1.5">Product</th>
+                    <th className="px-2 py-1.5">HSN</th>
+                    <th className="px-2 py-1.5 text-left">Qty</th>
+                    <th className="px-2 py-1.5 text-left">Rate</th>
+                    <th className="px-2 py-1.5 text-left">GST %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detailOrder.lines.map((l, idx) => (
+                    <tr key={`${l.itemId}-${idx}`} className="border-b border-border">
+                      <td className="px-2 py-1.5 text-muted tabular-nums">{idx + 1}</td>
+                      <td className="px-2 py-1.5 font-medium">{l.description}</td>
+                      <td className="px-2 py-1.5 font-mono">{l.hsn}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{Math.round(Number(l.qty))} {l.unit}</td>
+                      <td className="px-2 py-1.5 tabular-nums">₹ {formatINR(l.rate)}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{l.gstPercent}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-surface p-2.5 text-xs">
+              <div><span className="text-muted">Taxable:</span> <b className="tabular-nums">₹ {formatINR(detailOrder.taxable)}</b></div>
+              <div><span className="text-muted">Received:</span> <b className="text-success tabular-nums">₹ {formatINR(detailOrder.received)}</b></div>
+              <div><span className="text-muted">Pending:</span> <b className="text-danger tabular-nums">₹ {formatINR(detailOrder.pendingAmount ?? '0.00')}</b></div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <Button size="sm" variant="secondary" onClick={() => setDetailOrder(null)}>Close</Button>
+              <Button size="sm" variant="secondary" onClick={() => { const b = detailOrder; setDetailOrder(null); onPrint(b); }}>
+                <Printer className="h-3.5 w-3.5" /> Print
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => { const b = detailOrder; setDetailOrder(null); onConvertToSale(b); }}>
+                Convert to Sale
+              </Button>
+              <Button size="sm" onClick={() => { const b = detailOrder; setDetailOrder(null); onEdit(b); }}>
+                Edit Order
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={!!cancelTarget} title={`Cancel Bill ${cancelTarget?.billNumber ?? ''}`} onClose={() => setCancelTarget(null)}>
         <form onSubmit={doCancel} className="space-y-3">
@@ -425,6 +652,25 @@ function SalesList({
         </form>
       </Modal>
 
+      <Modal open={!!lostTarget} title={`Mark ${lostTarget?.billNumber ?? ''} as Lost`} onClose={() => setLostTarget(null)}>
+        <form onSubmit={doMarkLost} className="space-y-3">
+          <p className="text-xs text-muted">
+            Once marked Lost, this {lostTarget?.docType.toLowerCase()} cannot be converted to a sale again.
+          </p>
+          <Input
+            label="Reason (Optional)"
+            value={lostReason}
+            onChange={(e) => setLostReason(e.target.value)}
+            placeholder="e.g. Customer went with competitor / Price issue"
+            autoFocus
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setLostTarget(null)}>Close</Button>
+            <Button type="submit" variant="danger">Confirm Lost</Button>
+          </div>
+        </form>
+      </Modal>
+
       <PrintShareModal bill={printBill} onClose={onClosePrint} />
     </div>
   );
@@ -433,11 +679,13 @@ function SalesList({
 function SalesEntry({
   company,
   editingId,
+  convertSource,
   onDone,
   onCancel,
 }: {
   company: string;
   editingId: string | null;
+  convertSource?: BillDto | null;
   onDone: (saved?: BillDto) => void;
   onCancel: () => void;
 }) {
@@ -453,6 +701,7 @@ function SalesEntry({
 
   const [docType, setDocType] = React.useState<string>(company === 'BHAGAVATHI' ? 'SALE_HARDWARE' : 'SALE_GST');
   const [date, setDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [validUntil, setValidUntil] = React.useState(() => new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10));
   const [partyId, setPartyId] = React.useState('');
   const [partyQuery, setPartyQuery] = React.useState('');
   const [partyDropOpen, setPartyDropOpen] = React.useState(false);
@@ -466,6 +715,9 @@ function SalesEntry({
   const [received, setReceived] = React.useState('0');
   const [lines, setLines] = React.useState<GridLine[]>([emptyLine()]);
   const [focusedRowIdx, setFocusedRowIdx] = React.useState(0);
+  const [itemDropIdx, setItemDropIdx] = React.useState<number | null>(null);
+  const [itemSearch, setItemSearch] = React.useState('');
+  const [itemHighlight, setItemHighlight] = React.useState(0);
   const [transport, setTransport] = React.useState<Record<string, string>>({});
   const [addonsOpen, setAddonsOpen] = React.useState(false);
   const [optionOpen, setOptionOpen] = React.useState(false);
@@ -512,7 +764,7 @@ function SalesEntry({
       setItems(freshItems);
       setLedgers(freshLedgers);
 
-      if (!editingId) {
+      if (!editingId && !convertSource) {
         const d = await get<{ partyId: string; partyQuery?: string; docType: string; date: string; lines: GridLine[] }>(draftKey);
         if (d && d.lines?.some((l) => l.itemId)) {
           const itemById = new Map(freshItems.map((it) => [it.id, it]));
@@ -525,7 +777,14 @@ function SalesEntry({
               if (!l.itemId) return l;
               const match = itemById.get(l.itemId) ?? (l.code ? itemByCode.get(l.code.toUpperCase()) : undefined);
               if (!match) return null;
-              return { ...l, itemId: match.id, unitId: match.unitId, unit: match.unit };
+              return {
+                ...l,
+                itemId: match.id,
+                unitId: match.unitId,
+                unit: match.unit,
+                discountAmt: l.discountAmt ?? calcDiscAmtFromPct(l.qty, l.rate, l.discountPct),
+                discountMode: l.discountMode ?? 'pct',
+              };
             })
             .filter((x): x is GridLine => x !== null);
 
@@ -546,6 +805,14 @@ function SalesEntry({
     };
 
     void loadMasters();
+    const unsubSync = subscribeSnapshotRefresh(() => {
+      void Promise.all([syncItemsCache(company as never), syncLedgersCache(company as never)])
+        .then(([fi, fl]) => {
+          setItems(fi);
+          setLedgers(fl);
+        })
+        .catch(() => null);
+    });
     void apiFetch<{ rules: { region: string; taxMode: TaxMode }[] }>('/tax-config/region-rules').then((r) => {
       setRules(Object.fromEntries(r.rules.map((x) => [x.region, x.taxMode])));
     });
@@ -557,6 +824,7 @@ function SalesEntry({
         setDocType(b.docType);
         setEditingBillNumber(b.billNumber);
         setDate(b.date);
+        if (b.validUntil) setValidUntil(b.validUntil);
         setPartyId(b.partyId);
         setPartyQuery(b.partyName);
         setShipToId(b.shipToId ?? '');
@@ -564,24 +832,70 @@ function SalesEntry({
         setSaleType(b.saleType);
         setCreditCash(b.creditCash);
         setReceived(b.received);
+        setFreight(b.freight ?? '0');
+        setOtherCharges(b.otherCharges ?? '0');
         setTransport(b.transport ?? {});
         setLines(
-          b.lines.map((l) => ({
+          b.lines.map((l) => {
+            const qStr = String(Math.round(Number(l.qty)));
+            return {
+              itemId: l.itemId,
+              code: '',
+              description: l.description,
+              hsn: l.hsn,
+              gstPercent: l.gstPercent,
+              qty: qStr,
+              unitId: l.unitId,
+              unit: l.unit,
+              rate: l.rate,
+              discountPct: l.discountPct,
+              discountAmt: calcDiscAmtFromPct(qStr, l.rate, l.discountPct),
+              discountMode: 'pct',
+            };
+          }),
+        );
+      });
+    } else if (convertSource) {
+      setDocType(company === 'BHAGAVATHI' ? 'SALE_HARDWARE' : 'SALE_GST');
+      setDate(new Date().toISOString().slice(0, 10));
+      setPartyId(convertSource.partyId);
+      setPartyQuery(convertSource.partyName);
+      setShipToId(convertSource.shipToId ?? '');
+      setCounter(convertSource.counter);
+      setSaleType(convertSource.saleType);
+      setCreditCash(convertSource.creditCash);
+      setFreight(convertSource.freight ?? '0');
+      setOtherCharges(convertSource.otherCharges ?? '0');
+      const srcIsQuote = convertSource.docType === 'QUOTATION' || convertSource.docType === 'ESTIMATE';
+      setReceived(srcIsQuote ? '0' : (convertSource.received || '0'));
+      setTransport({
+        ...(convertSource.transport ?? {}),
+        ...(convertSource.transport?.orderNo ? {} : { orderNo: convertSource.billNumber }),
+        ...(convertSource.transport?.orderDate ? {} : { orderDate: formatDate(convertSource.date) }),
+      });
+      setLines(
+        convertSource.lines.map((l) => {
+          const qStr = String(Math.round(Number(l.qty)));
+          return {
             itemId: l.itemId,
             code: '',
             description: l.description,
             hsn: l.hsn,
             gstPercent: l.gstPercent,
-            qty: String(Math.round(Number(l.qty))),
+            qty: qStr,
             unitId: l.unitId,
             unit: l.unit,
             rate: l.rate,
             discountPct: l.discountPct,
-          })),
-        );
-      });
+            discountAmt: calcDiscAmtFromPct(qStr, l.rate, l.discountPct),
+            discountMode: 'pct',
+          };
+        }),
+      );
+      setDraftNotice(`Converting ${convertSource.docType} ${convertSource.billNumber} to Sales Bill — enter Received Amount and Save to mark it Converted.`);
     }
-  }, [company, editingId, draftKey]);
+    return unsubSync;
+  }, [company, editingId, convertSource, draftKey]);
 
   React.useEffect(() => {
     if (!items.length) return;
@@ -637,15 +951,86 @@ function SalesEntry({
       .catch(() => null);
   }, [focusedItemId, partyId, allPartiesRecent]);
 
-  const activeLedgers = React.useMemo(() => ledgers.filter((l) => l.isActive), [ledgers]);
+  const activeLedgers = React.useMemo(
+    () => ledgers.filter((l) => l.isActive && (l.category === 'BUYER' || l.category === 'BOTH' || l.id === partyId)),
+    [ledgers, partyId],
+  );
   const filteredLedgers = React.useMemo(() => {
     const q = partyQuery.trim().toUpperCase();
-    if (!q) return activeLedgers.slice(0, 30);
-    return activeLedgers.filter((l) => l.name.includes(q) || (l.city ?? '').toUpperCase().includes(q)).slice(0, 30);
+    if (!q) return activeLedgers.slice(0, 50);
+    const starts: LedgerDto[] = [];
+    const wordStarts: LedgerDto[] = [];
+    const contains: LedgerDto[] = [];
+    for (const l of activeLedgers) {
+      const name = l.name.toUpperCase();
+      const city = (l.city ?? '').toUpperCase();
+      if (name.startsWith(q)) starts.push(l);
+      else if (name.includes(` ${q}`) || city.startsWith(q)) wordStarts.push(l);
+      else if (name.includes(q) || city.includes(q)) contains.push(l);
+    }
+    return [...starts, ...wordStarts, ...contains].slice(0, 50);
   }, [activeLedgers, partyQuery]);
 
   const party = ledgers.find((l) => l.id === partyId);
   const taxMode: TaxMode = party ? (rules[party.region] ?? 'CGST_SGST') : 'CGST_SGST';
+
+  // Auto-fill Addons fields on new bills; tracks auto-filled values so switching Party or Cash/Credit updates cleanly without overwriting manual edits
+  const lastAutoAddonRef = React.useRef<{ partyId?: string; creditCash?: string; dest?: string; pos?: string; terms?: string }>({});
+  React.useEffect(() => {
+    if (editingId) {
+      lastAutoAddonRef.current = {};
+      return;
+    }
+    const defs = loadAddonDefaults(company);
+    const prevAuto = lastAutoAddonRef.current;
+
+    if (party && prevAuto.partyId !== party.id) {
+      if (!convertSource && (!freight || freight === '0') && defs.defaultFreight && defs.defaultFreight !== '0') {
+        setFreight(defs.defaultFreight);
+      }
+      if (!convertSource && (!otherCharges || otherCharges === '0') && defs.defaultOtherCharges && defs.defaultOtherCharges !== '0') {
+        setOtherCharges(defs.defaultOtherCharges);
+      }
+    }
+
+    const nextDest = defs.autoFillFromParty && party ? (party.city ?? '') : '';
+    const nextPos = defs.autoFillFromParty && party ? formatPlaceOfSupply(party.stateCode) : '';
+    const nextTerms = defs.termsOfPayment || (creditCash === 'CASH' ? 'Immediate / Cash' : 'Credit');
+
+    setTransport((prev) => {
+      const next: Record<string, string> = { ...prev };
+      let changed = false;
+
+      const setAuto = (k: string, val: string, prevVal?: string) => {
+        if (!val) return;
+        const cur = next[k] ?? '';
+        if (!cur || cur === prevVal) {
+          if (cur !== val) {
+            next[k] = val;
+            changed = true;
+          }
+        }
+      };
+
+      setAuto('dispatchedThrough', defs.dispatchedThrough);
+      setAuto('vehicleNo', defs.vehicleNo);
+      setAuto('deliveryNote', defs.deliveryNote);
+      setAuto('termsOfPayment', nextTerms, prevAuto.terms);
+      if (party) {
+        setAuto('destination', nextDest, prevAuto.dest);
+        setAuto('placeOfSupply', nextPos, prevAuto.pos);
+      }
+      return changed ? next : prev;
+    });
+
+    lastAutoAddonRef.current = {
+      partyId: party?.id,
+      creditCash,
+      dest: nextDest,
+      pos: nextPos,
+      terms: nextTerms,
+    };
+  }, [company, editingId, convertSource, party, creditCash, freight, otherCharges]);
 
   const previewBillNo = React.useMemo(() => {
     if (editingId && editingBillNumber) return editingBillNumber;
@@ -664,16 +1049,23 @@ function SalesEntry({
 
   const validCalcLines = lines
     .filter((l) => l.itemId && Number(l.qty) > 0)
-    .map((l) => ({
-      itemId: l.itemId,
-      description: l.description,
-      hsn: l.hsn,
-      gstPercent: l.gstPercent,
-      qty: l.qty || '0',
-      unitId: l.unitId,
-      rate: l.rate || '0',
-      discountPct: l.discountPct || '0',
-    }));
+    .map((l) => {
+      const pctNum = Number(l.discountPct);
+      const safePct = Number.isFinite(pctNum) ? Math.max(0, Math.min(100, pctNum)) : 0;
+      const amtNum = Number(l.discountAmt);
+      const safeAmt = Number.isFinite(amtNum) ? Math.max(0, amtNum) : 0;
+      return {
+        itemId: l.itemId,
+        description: l.description,
+        hsn: l.hsn,
+        gstPercent: l.gstPercent,
+        qty: l.qty || '0',
+        unitId: l.unitId,
+        rate: l.rate || '0',
+        discountPct: new Decimal(safePct).toFixed(2),
+        ...(l.discountMode === 'amt' ? { discountAmt: new Decimal(safeAmt).toFixed(2) } : {}),
+      };
+    });
 
   const calc = calculateBill({
     lines: validCalcLines,
@@ -709,17 +1101,21 @@ function SalesEntry({
     setLines((prev) =>
       prev.map((row, i) =>
         i === idx
-          ? {
-              ...row,
-              itemId: it.id,
-              code: it.code,
-              description: it.printName || it.name,
-              hsn: it.hsn,
-              gstPercent: it.gstPercent,
-              unitId: it.unitId,
-              unit: it.unit,
-              rate: autoRate,
-            }
+          ? recalcLineDiscount(
+              {
+                ...row,
+                itemId: it.id,
+                code: it.code,
+                description: it.printName || it.name,
+                hsn: it.hsn,
+                gstPercent: it.gstPercent,
+                unitId: it.unitId,
+                unit: it.unit,
+                rate: autoRate,
+              },
+              row.qty,
+              autoRate,
+            )
           : row,
       ),
     );
@@ -727,15 +1123,35 @@ function SalesEntry({
   }
 
   function updateLine(idx: number, patch: Partial<GridLine>) {
-    setLines((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+    setLines((prev) =>
+      prev.map((r, i) => {
+        if (i !== idx) return r;
+        const merged = { ...r, ...patch };
+        if (
+          ('qty' in patch || 'rate' in patch) &&
+          !('discountPct' in patch) &&
+          !('discountAmt' in patch) &&
+          !('discountMode' in patch)
+        ) {
+          return recalcLineDiscount(merged);
+        }
+        return merged;
+      }),
+    );
   }
 
   function applyRecentRow(r: RecentRateRow) {
-    updateLine(focusedRowIdx, { rate: r.rate, discountPct: r.discountPct });
+    const gross = new Decimal(lines[focusedRowIdx]?.qty || 0).times(r.rate || 0);
+    updateLine(focusedRowIdx, {
+      rate: r.rate,
+      discountPct: r.discountPct,
+      discountAmt: gross.times(r.discountPct || 0).div(100).toFixed(2),
+      discountMode: 'pct',
+    });
     cellRefs.current[`rate-${focusedRowIdx}`]?.focus();
   }
 
-  function handleGridKey(e: React.KeyboardEvent, idx: number, field: 'code' | 'item' | 'qty' | 'rate') {
+  function handleGridKey(e: React.KeyboardEvent, idx: number, field: 'code' | 'item' | 'qty' | 'rate' | 'disc') {
     if (e.key === 'F4') {
       e.preventDefault();
       recentPanelRef.current?.focus();
@@ -759,6 +1175,8 @@ function SalesEntry({
     } else if (field === 'qty') {
       cellRefs.current[`rate-${idx}`]?.focus();
     } else if (field === 'rate') {
+      cellRefs.current[`disc-${idx}`]?.focus();
+    } else if (field === 'disc') {
       if (idx === lines.length - 1) {
         setLines((prev) => [...prev, emptyLine()]);
       }
@@ -772,16 +1190,48 @@ function SalesEntry({
     if (val.lt(0)) return;
     if (billDiscMode === 'PCT') {
       const pct = val.gt(100) ? new Decimal(100) : val;
-      setLines((prev) => prev.map((l) => (l.itemId ? { ...l, discountPct: pct.toFixed(2) } : l)));
+      const pctStr = pct.toFixed(2);
+      setLines((prev) =>
+        prev.map((l) =>
+          l.itemId
+            ? {
+                ...l,
+                discountMode: 'pct',
+                discountPct: pctStr,
+                discountAmt: calcDiscAmtFromPct(l.qty, l.rate, pctStr),
+              }
+            : l,
+        ),
+      );
     } else {
-      const grossTotal = lines.reduce(
-        (s, l) => (l.itemId ? s.plus(new Decimal(l.qty || 0).times(l.rate || 0)) : s),
+      const activeIndices = lines.map((l, i) => (l.itemId && Number(l.qty) > 0 ? i : -1)).filter((i) => i >= 0);
+      const grossTotal = activeIndices.reduce(
+        (s, i) => s.plus(new Decimal(lines[i]!.qty || 0).times(lines[i]!.rate || 0)),
         new Decimal(0),
       );
       if (grossTotal.gt(0)) {
-        const pct = val.div(grossTotal).times(100);
-        const clamped = pct.gt(100) ? new Decimal(100) : pct;
-        setLines((prev) => prev.map((l) => (l.itemId ? { ...l, discountPct: clamped.toFixed(2) } : l)));
+        const capped = val.gt(grossTotal) ? grossTotal : val;
+        let allocated = new Decimal(0);
+        setLines((prev) =>
+          prev.map((l, i) => {
+            const pos = activeIndices.indexOf(i);
+            if (pos === -1) return l;
+            const gross = new Decimal(l.qty || 0).times(l.rate || 0);
+            const share =
+              pos === activeIndices.length - 1
+                ? capped.minus(allocated)
+                : new Decimal(gross.div(grossTotal).times(capped).toFixed(2));
+            allocated = allocated.plus(share);
+            const safeShare = share.lt(0) ? new Decimal(0) : share.gt(gross) ? gross : share;
+            const pct = gross.gt(0) ? safeShare.div(gross).times(100).toFixed(2) : '0';
+            return {
+              ...l,
+              discountMode: 'amt',
+              discountAmt: safeShare.toFixed(2),
+              discountPct: Number(pct).toString(),
+            };
+          }),
+        );
       }
     }
     setDiscountOpen(false);
@@ -795,18 +1245,23 @@ function SalesEntry({
     try {
       const prev = await apiFetch<BillDto>(`/sales/party/${partyId}/previous`);
       setLines(
-        prev.lines.map((l) => ({
-          itemId: l.itemId,
-          code: items.find((it) => it.id === l.itemId)?.code ?? '',
-          description: l.description,
-          hsn: l.hsn,
-          gstPercent: l.gstPercent,
-          qty: String(Number(l.qty)),
-          unitId: l.unitId,
-          unit: l.unit,
-          rate: l.rate,
-          discountPct: l.discountPct,
-        })),
+        prev.lines.map((l) => {
+          const qStr = String(Number(l.qty));
+          return {
+            itemId: l.itemId,
+            code: items.find((it) => it.id === l.itemId)?.code ?? '',
+            description: l.description,
+            hsn: l.hsn,
+            gstPercent: l.gstPercent,
+            qty: qStr,
+            unitId: l.unitId,
+            unit: l.unit,
+            rate: l.rate,
+            discountPct: l.discountPct,
+            discountAmt: calcDiscAmtFromPct(qStr, l.rate, l.discountPct),
+            discountMode: 'pct',
+          };
+        }),
       );
       setDraftNotice(`Copied ${prev.lines.length} line(s) from bill ${prev.billNumber}.`);
       setOptionOpen(false);
@@ -834,6 +1289,8 @@ function SalesEntry({
         unit: it.unit,
         rate: rateStr?.trim() || lastRates[it.id]?.rate || it.saleRate,
         discountPct: '0',
+        discountAmt: '0.00',
+        discountMode: 'pct',
       });
     }
     if (parsed.length) setLines(parsed);
@@ -848,10 +1305,11 @@ function SalesEntry({
       return;
     }
     if (!validCalcLines.length) {
-      setErr('Add at least one item.');
+      setErr('Add at least one product.');
       return;
     }
     const effectiveDocType = overrideDocType ?? docType;
+    const isQuoteDoc = effectiveDocType === 'QUOTATION' || effectiveDocType === 'ESTIMATE';
     const payload = {
       docType: effectiveDocType,
       date,
@@ -862,7 +1320,9 @@ function SalesEntry({
       creditCash,
       freight: freight || '0',
       otherCharges: otherCharges || '0',
-      received: received || '0',
+      received: isQuoteDoc ? '0.00' : received || '0',
+      ...(isQuoteDoc && validUntil ? { validUntil } : {}),
+      ...(convertSource && !isQuoteDoc ? { convertedFromId: convertSource.id } : {}),
       transport,
       lines: validCalcLines,
     };
@@ -883,13 +1343,15 @@ function SalesEntry({
       await del(`${draftKey}_pending`);
       await qc.invalidateQueries({ queryKey: ['sales'] });
       await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+      await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+      await qc.invalidateQueries({ queryKey: ['past-bills'] });
       onDone(saved);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Save failed');
     } finally {
       setSaving(false);
     }
-  }, [partyId, validCalcLines, docType, date, shipToId, counter, saleType, creditCash, freight, otherCharges, received, transport, draftKey, editingId, qc, onDone]);
+  }, [partyId, validCalcLines, docType, date, validUntil, convertSource, shipToId, counter, saleType, creditCash, freight, otherCharges, received, transport, draftKey, editingId, qc, onDone]);
 
   React.useEffect(() => {
     return subscribeConnection((online) => {
@@ -911,8 +1373,27 @@ function SalesEntry({
 
   const activeItems = React.useMemo(() => items.filter((i) => i.isActive), [items]);
 
+  const filteredItemsForRow = React.useMemo(() => {
+    const q = itemSearch.trim().toUpperCase();
+    if (!q) return activeItems.slice(0, 40);
+    const starts: ItemDto[] = [];
+    const contains: ItemDto[] = [];
+    for (const it of activeItems) {
+      const n = it.name.toUpperCase();
+      const c = it.code.toUpperCase();
+      if (n.startsWith(q) || c.startsWith(q)) starts.push(it);
+      else if (n.includes(q) || c.includes(q)) contains.push(it);
+    }
+    return [...starts, ...contains].slice(0, 40);
+  }, [activeItems, itemSearch]);
+
   return (
-    <div className="flex h-[calc(100dvh-105px)] flex-col gap-2.5 overflow-hidden">
+    <div className="flex h-[calc(100dvh-74px)] flex-col gap-3 overflow-hidden">
+      <div className="flex shrink-0 items-center justify-between">
+        <h1 className="text-lg font-bold text-ink">
+          {editingId ? `Edit Bill ${editingBillNumber}` : 'New Sales'}
+        </h1>
+      </div>
       {err && <div className="shrink-0 rounded bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
       {draftNotice && (
         <div className="flex shrink-0 items-center justify-between rounded bg-info/10 px-3 py-2 text-xs text-info">
@@ -965,36 +1446,54 @@ function SalesEntry({
                 </button>
               </div>
             </div>
-            <input
-              type="text"
-              autoFocus
-              value={partyQuery}
-              placeholder="TYPE PARTY NAME..."
-              className="mt-1 h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-sm font-semibold uppercase text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-              onFocus={() => setPartyDropOpen(true)}
-              onBlur={() => setTimeout(() => setPartyDropOpen(false), 150)}
-              onChange={(e) => {
-                setPartyQuery(e.target.value.toUpperCase());
-                setPartyDropOpen(true);
-                setPartyHighlight(0);
-                if (!e.target.value) setPartyId('');
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
+            <div className="relative mt-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <input
+                type="text"
+                autoFocus
+                value={partyQuery}
+                placeholder="SEARCH PARTY NAME..."
+                className="h-9 w-full rounded-lg border border-border bg-surface pl-8 pr-7 text-sm font-semibold uppercase text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+                onFocus={() => setPartyDropOpen(true)}
+                onBlur={() => setTimeout(() => setPartyDropOpen(false), 150)}
+                onChange={(e) => {
+                  setPartyQuery(e.target.value.toUpperCase());
                   setPartyDropOpen(true);
-                  setPartyHighlight((h) => Math.min(h + 1, Math.max(0, filteredLedgers.length - 1)));
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setPartyHighlight((h) => Math.max(0, h - 1));
-                } else if (e.key === 'Enter') {
-                  e.preventDefault();
-                  const chosen = filteredLedgers[partyHighlight] ?? filteredLedgers[0];
-                  if (partyDropOpen && chosen) selectParty(chosen);
-                  else headerRefs.current.docType?.focus();
-                }
-              }}
-            />
+                  setPartyHighlight(0);
+                  if (!e.target.value) setPartyId('');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setPartyDropOpen(true);
+                    setPartyHighlight((h) => Math.min(h + 1, Math.max(0, filteredLedgers.length - 1)));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setPartyHighlight((h) => Math.max(0, h - 1));
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const chosen = filteredLedgers[partyHighlight] ?? filteredLedgers[0];
+                    if (partyDropOpen && chosen) selectParty(chosen);
+                    else headerRefs.current.docType?.focus();
+                  }
+                }}
+              />
+              {partyQuery && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setPartyQuery('');
+                    setPartyId('');
+                    setPartyDropOpen(true);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted hover:text-ink cursor-pointer"
+                  title="Clear party search"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
             {partyDropOpen && filteredLedgers.length > 0 && (
               <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-52 overflow-y-auto rounded-lg border border-border bg-surface shadow-lg">
                 {filteredLedgers.map((l, idx) => (
@@ -1175,24 +1674,24 @@ function SalesEntry({
           <div className="flex-1 overflow-y-auto overflow-x-hidden rounded border border-border">
             {!focusedItemId ? (
               <div className="flex h-full items-center justify-center text-xs text-muted">
-                Select an item to see previous sales
+                Select a product to see previous sales
               </div>
             ) : !recentData.items.length ? (
               <div className="flex h-full items-center justify-center text-xs text-muted">
-                No previous sales for this item
+                No previous sales for this product
               </div>
             ) : (
               <table className="w-full table-fixed border-collapse text-[11px]">
                 <thead className="sticky top-0 z-10 bg-zebra text-left text-muted">
                   <tr className="border-b border-border">
-                    <th className="w-[15%] px-1 py-1">Bill No</th>
-                    <th className="w-[15%] px-1 py-1">Date</th>
-                    <th className="w-[8%] px-1 py-1 text-right">Qty</th>
-                    <th className="w-[12%] px-1 py-1 text-right">Rate</th>
-                    <th className="w-[14%] px-1 py-1 text-right">Total</th>
-                    <th className="w-[14%] px-1 py-1 text-right">Tax Rate</th>
-                    <th className="w-[10%] px-1 py-1 text-right">Dis%</th>
-                    <th className="w-[12%] px-1 py-1 text-right">Dis</th>
+                    <th className="w-[15%] px-1 py-1 text-left">Bill No</th>
+                    <th className="w-[15%] px-1 py-1 text-left">Date</th>
+                    <th className="w-[8%] px-1 py-1 text-left">Qty</th>
+                    <th className="w-[12%] px-1 py-1 text-left">Rate</th>
+                    <th className="w-[14%] px-1 py-1 text-left">Total</th>
+                    <th className="w-[14%] px-1 py-1 text-left">Tax Rate</th>
+                    <th className="w-[10%] px-1 py-1 text-left">Dis%</th>
+                    <th className="w-[12%] px-1 py-1 text-left">Dis</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1210,12 +1709,12 @@ function SalesEntry({
                         {r.billNumber}
                       </td>
                       <td className="px-1 py-1">{formatDate(r.date)}</td>
-                      <td className="px-1 py-1 text-right">{Number(r.qty)}</td>
-                      <td className="px-1 py-1 text-right font-semibold">{r.rate}</td>
-                      <td className="px-1 py-1 text-right font-semibold">{r.totalCost ?? new Decimal(r.qty).times(r.rate).toFixed(2)}</td>
-                      <td className="px-1 py-1 text-right">{r.taxRate}</td>
-                      <td className="px-1 py-1 text-right">{Number(r.discountPct)}</td>
-                      <td className="px-1 py-1 text-right">{r.discountAmt}</td>
+                      <td className="px-1 py-1 text-left">{Number(r.qty)}</td>
+                      <td className="px-1 py-1 text-left font-semibold">{r.rate}</td>
+                      <td className="px-1 py-1 text-left font-semibold">{r.totalCost ?? new Decimal(r.qty).times(r.rate).toFixed(2)}</td>
+                      <td className="px-1 py-1 text-left">{r.taxRate}</td>
+                      <td className="px-1 py-1 text-left">{Number(r.discountPct)}</td>
+                      <td className="px-1 py-1 text-left">{r.discountAmt}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1239,15 +1738,16 @@ function SalesEntry({
           <table className="w-full table-fixed border-collapse text-xs">
             <thead className="sticky top-0 z-10 bg-zebra text-left text-muted shadow-sm">
               <tr className="border-b border-border">
-                <th className="w-12 px-2 py-2">{t('sales.sno')}</th>
-                <th className="w-28 px-2 py-2">{t('sales.code')}</th>
-                <th className="w-[30%] px-2 py-2">{t('sales.itemName')}</th>
-                <th className="w-20 px-2 py-2 text-right">{t('sales.qty')}</th>
-                <th className="w-24 px-2 py-2 text-right">{t('sales.rate')}</th>
-                <th className="w-28 px-2 py-2 text-right">{t('sales.amount')}</th>
-                <th className="w-24 px-2 py-2 text-right">{t('sales.disAmt')}</th>
-                <th className="w-24 px-2 py-2 text-center">{t('sales.tax')}</th>
-                <th className="w-20 px-1 py-2"></th>
+                <th className="w-12 px-2 py-2 text-left">{t('sales.sno')}</th>
+                <th className="w-28 px-1.5 py-2 text-left">{t('sales.code')}</th>
+                <th className="w-[30%] px-1.5 py-2 text-left">{t('sales.itemName')}</th>
+                <th className="w-20 px-1.5 py-2 text-left">{t('sales.qty')}</th>
+                <th className="w-24 px-1.5 py-2 text-left">{t('sales.rate')}</th>
+                <th className="w-20 px-1.5 py-2 text-left">Dis %</th>
+                <th className="w-28 px-2 py-2 text-left">{t('sales.amount')}</th>
+                <th className="w-24 px-1.5 py-2 text-left">{t('sales.disAmt')}</th>
+                <th className="w-24 px-2 py-2 text-left">{t('sales.tax')}</th>
+                <th className="w-20 px-1.5 py-2 text-left"></th>
               </tr>
             </thead>
             <tbody>
@@ -1256,7 +1756,10 @@ function SalesEntry({
                 const rateNum = Number(line.rate) || 0;
                 const discPctNum = Number(line.discountPct) || 0;
                 const gross = qtyNum * rateNum;
-                const discAmt = (gross * discPctNum) / 100;
+                const discAmt =
+                  line.discountMode === 'amt'
+                    ? Math.min(gross, Math.max(0, Number(line.discountAmt) || 0))
+                    : (gross * discPctNum) / 100;
                 const lineTaxable = gross - discAmt;
                 const gstMultiplier = docType === 'ESTIMATE' ? 1 : 1 + (Number(line.gstPercent) || 0) / 100;
                 const lineAmt = lineTaxable * gstMultiplier;
@@ -1268,7 +1771,7 @@ function SalesEntry({
                     onFocus={() => setFocusedRowIdx(idx)}
                     className={`cursor-pointer border-b border-border ${focusedRowIdx === idx ? 'bg-accent/10' : ''}`}
                   >
-                    <td className="px-2 py-1.5 text-center text-muted tabular-nums">{idx + 1}</td>
+                    <td className="px-2 py-1.5 text-left text-muted tabular-nums">{idx + 1}</td>
                     <td className="px-1.5 py-1">
                       <input
                         ref={(el) => { cellRefs.current[`code-${idx}`] = el; }}
@@ -1285,21 +1788,78 @@ function SalesEntry({
                         className="h-7 w-full rounded border border-border bg-surface px-1.5 font-mono text-xs uppercase outline-none focus:border-accent"
                       />
                     </td>
-                    <td className="px-1.5 py-1">
-                      <select
-                        ref={(el) => { cellRefs.current[`item-${idx}`] = el; }}
-                        value={line.itemId}
-                        onChange={(e) => selectItem(idx, e.target.value)}
-                        onKeyDown={(e) => handleGridKey(e, idx, 'item')}
-                        className="h-7 w-full truncate rounded border border-border bg-surface px-1.5 text-xs outline-none focus:border-accent"
-                      >
-                        <option value="">— Select Item —</option>
-                        {activeItems.map((it) => (
-                          <option key={it.id} value={it.id}>
-                            {it.name} ({it.code})
-                          </option>
-                        ))}
-                      </select>
+                    <td className="relative px-1.5 py-1">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted" />
+                        <input
+                          ref={(el) => { cellRefs.current[`item-${idx}`] = el; }}
+                          type="text"
+                          value={
+                            itemDropIdx === idx
+                              ? itemSearch
+                              : line.itemId
+                                ? `${line.description}${line.code ? ` (${line.code})` : ''}`
+                                : ''
+                          }
+                          placeholder="Search product name or code..."
+                          onFocus={() => {
+                            setFocusedRowIdx(idx);
+                            setItemDropIdx(idx);
+                            setItemSearch('');
+                            setItemHighlight(0);
+                          }}
+                          onBlur={() => setTimeout(() => setItemDropIdx((cur) => (cur === idx ? null : cur)), 150)}
+                          onChange={(e) => {
+                            setItemDropIdx(idx);
+                            setItemSearch(e.target.value);
+                            setItemHighlight(0);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              setItemDropIdx(idx);
+                              setItemHighlight((h) => Math.min(h + 1, Math.max(0, filteredItemsForRow.length - 1)));
+                            } else if (e.key === 'ArrowUp') {
+                              e.preventDefault();
+                              setItemHighlight((h) => Math.max(0, h - 1));
+                            } else if (e.key === 'Enter') {
+                              e.preventDefault();
+                              if (itemDropIdx === idx && filteredItemsForRow[itemHighlight]) {
+                                selectItem(idx, filteredItemsForRow[itemHighlight]!.id);
+                                setItemDropIdx(null);
+                                cellRefs.current[`qty-${idx}`]?.focus();
+                              } else {
+                                handleGridKey(e, idx, 'item');
+                              }
+                            } else if (e.key === 'Escape') {
+                              setItemDropIdx(null);
+                            }
+                          }}
+                          className="h-7 w-full rounded border border-border bg-surface pl-6 pr-2 text-xs outline-none focus:border-accent"
+                        />
+                        {itemDropIdx === idx && filteredItemsForRow.length > 0 && (
+                          <div className="absolute left-0 right-0 z-30 mt-0.5 max-h-52 overflow-auto rounded-lg border border-border bg-surface shadow-xl">
+                            {filteredItemsForRow.map((it, i) => (
+                              <button
+                                key={it.id}
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  selectItem(idx, it.id);
+                                  setItemDropIdx(null);
+                                  cellRefs.current[`qty-${idx}`]?.focus();
+                                }}
+                                className={`flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs ${
+                                  i === itemHighlight ? 'bg-accent/15 font-semibold text-ink' : 'hover:bg-zebra'
+                                }`}
+                              >
+                                <span className="truncate">{it.name}</span>
+                                <span className="ml-2 shrink-0 font-mono text-[10px] text-muted">{it.code}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="px-1.5 py-1">
                       <input
@@ -1309,9 +1869,10 @@ function SalesEntry({
                         min="1"
                         inputMode="numeric"
                         value={line.qty}
+                        onFocus={(e) => e.target.select()}
                         onChange={(e) => updateLine(idx, { qty: e.target.value.replace(/\D/g, '') })}
                         onKeyDown={(e) => handleGridKey(e, idx, 'qty')}
-                        className="h-7 w-full rounded border border-border px-1.5 text-right text-xs tabular-nums outline-none focus:border-accent"
+                        className="h-7 w-full rounded border border-border px-1.5 text-left text-xs tabular-nums outline-none focus:border-accent"
                       />
                     </td>
                     <td className="px-1.5 py-1">
@@ -1320,22 +1881,91 @@ function SalesEntry({
                         type="number"
                         step="0.01"
                         value={line.rate}
+                        onFocus={(e) => e.target.select()}
                         onChange={(e) => updateLine(idx, { rate: e.target.value })}
                         onKeyDown={(e) => handleGridKey(e, idx, 'rate')}
-                        className="h-7 w-full rounded border border-border px-1.5 text-right text-xs tabular-nums outline-none focus:border-accent"
+                        className="h-7 w-full rounded border border-border px-1.5 text-left text-xs tabular-nums outline-none focus:border-accent"
                       />
                     </td>
-                    <td className="px-2 py-1 text-right font-semibold tabular-nums">
+                    <td className="px-1.5 py-1">
+                      <input
+                        ref={(el) => { cellRefs.current[`disc-${idx}`] = el; }}
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        value={line.discountPct}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === '') {
+                            updateLine(idx, { discountMode: 'pct', discountPct: '', discountAmt: '0.00' });
+                            return;
+                          }
+                          const v = Number(raw);
+                          if (!Number.isFinite(v)) return;
+                          const clampedNum = Math.max(0, Math.min(100, v));
+                          const nextPct = v > 100 ? '100' : v < 0 ? '0' : raw;
+                          const nextAmt = gross > 0 ? ((gross * clampedNum) / 100).toFixed(2) : '0.00';
+                          updateLine(idx, { discountMode: 'pct', discountPct: nextPct, discountAmt: nextAmt });
+                        }}
+                        onBlur={() => {
+                          const v = Number(line.discountPct);
+                          const cleanPct = Number.isFinite(v) && line.discountPct !== '' ? Math.max(0, Math.min(100, v)).toString() : '0';
+                          updateLine(idx, {
+                            discountPct: cleanPct,
+                            discountAmt: line.discountMode === 'pct' ? calcDiscAmtFromPct(line.qty, line.rate, cleanPct) : line.discountAmt,
+                          });
+                        }}
+                        onKeyDown={(e) => handleGridKey(e, idx, 'disc')}
+                        className="h-7 w-full rounded border border-border px-1.5 text-left text-xs tabular-nums outline-none focus:border-accent"
+                      />
+                    </td>
+                    <td className="px-2 py-1 text-left font-semibold tabular-nums">
                       {line.itemId ? formatINR(lineAmt.toFixed(2)) : '0.00'}
                     </td>
-                    <td className="px-2 py-1 text-right tabular-nums text-muted">
-                      {line.itemId ? formatINR(discAmt.toFixed(2)) : '0.00'}
+                    <td className="px-1.5 py-1">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={line.discountAmt}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === '') {
+                            updateLine(idx, { discountMode: 'amt', discountAmt: '', discountPct: '0' });
+                            return;
+                          }
+                          const num = Number(raw);
+                          if (!Number.isFinite(num)) return;
+                          if (gross > 0) {
+                            const clamped = Math.max(0, Math.min(gross, num));
+                            const nextAmt = num > gross ? gross.toFixed(2) : num < 0 ? '0' : raw;
+                            const pct = Number(((clamped / gross) * 100).toFixed(2)).toString();
+                            updateLine(idx, { discountMode: 'amt', discountAmt: nextAmt, discountPct: pct });
+                          } else {
+                            updateLine(idx, { discountMode: 'amt', discountAmt: num < 0 ? '0' : raw, discountPct: '0' });
+                          }
+                        }}
+                        onBlur={() => {
+                          const num = Number(line.discountAmt);
+                          const safe = Number.isFinite(num) && line.discountAmt !== '' ? Math.max(0, gross > 0 ? Math.min(gross, num) : num) : 0;
+                          const pct = gross > 0 ? Number(((safe / gross) * 100).toFixed(2)).toString() : '0';
+                          updateLine(idx, {
+                            discountAmt: safe.toFixed(2),
+                            discountPct: gross > 0 ? pct : line.discountPct,
+                          });
+                        }}
+                        onKeyDown={(e) => handleGridKey(e, idx, 'disc')}
+                        className="h-7 w-full rounded border border-border px-1.5 text-left text-xs tabular-nums text-ink outline-none focus:border-accent"
+                      />
                     </td>
-                    <td className="px-2 py-1 text-center text-[11px] font-medium text-muted">
+                    <td className="px-2 py-1 text-left text-[11px] font-medium text-muted">
                       {line.itemId ? (docType === 'ESTIMATE' ? 'NIL' : `GST ${Number(line.gstPercent)}%`) : '—'}
                     </td>
-                    <td className="px-1 py-1 text-center" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-center gap-0.5">
+                    <td className="px-1.5 py-1 text-left" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-start gap-0.5">
                         {line.itemId && (
                           <button
                             type="button"
@@ -1366,7 +1996,7 @@ function SalesEntry({
               {/* Yellow Footer Row */}
               <tr className="border-t-2 border-amber-300 bg-amber-100 text-xs font-bold text-ink">
                 <td className="px-2 py-2" colSpan={3}>
-                  Items ({validCalcLines.length})
+                  Products ({validCalcLines.length})
                   <button
                     type="button"
                     onClick={() => {
@@ -1379,11 +2009,12 @@ function SalesEntry({
                     + Add Line
                   </button>
                 </td>
-                <td className="px-2 py-2 text-right tabular-nums">{totalQty.toFixed(0)}</td>
-                <td className="px-2 py-2"></td>
-                <td className="px-2 py-2 text-right tabular-nums">₹ {formatINR(calc.total)}</td>
-                <td className="px-2 py-2 text-right tabular-nums">₹ {formatINR(totalDiscAmt.toFixed(2))}</td>
-                <td colSpan={2} className="px-2 py-2 text-right text-[11px] font-normal text-muted">
+                <td className="px-1.5 py-2 text-left tabular-nums">{totalQty.toFixed(0)}</td>
+                <td className="px-1.5 py-2"></td>
+                <td className="px-1.5 py-2"></td>
+                <td className="px-2 py-2 text-left tabular-nums">₹ {formatINR(calc.total)}</td>
+                <td className="px-1.5 py-2 text-left tabular-nums">₹ {formatINR(totalDiscAmt.toFixed(2))}</td>
+                <td colSpan={2} className="px-2 py-2 text-left text-[11px] font-normal text-muted">
                   Taxable ₹{formatINR(calc.taxable)}
                 </td>
               </tr>
@@ -1393,47 +2024,66 @@ function SalesEntry({
       </div>
 
       {/* BOTTOM TOTALS & BUTTONS */}
-      <div className="rounded-xl border border-border bg-surface p-3 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-6">
+      <div className="rounded-xl border border-border bg-surface p-2.5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-wrap items-start gap-8">
+            {docType === 'QUOTATION' || docType === 'ESTIMATE' ? (
+              <>
+                <div className="w-36">
+                  <label className="block text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">Valid Until</label>
+                  <input
+                    type="date"
+                    value={validUntil}
+                    onChange={(e) => setValidUntil(e.target.value)}
+                    className="mt-1.5 h-9 w-full rounded-lg border border-border bg-surface px-2 text-xs text-ink outline-none focus:border-accent"
+                  />
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">Status</div>
+                  <div className="mt-1.5 flex h-9 items-center text-sm font-bold leading-none text-danger">Pending</div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="w-32">
+                  <label className="block text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">{t('sales.received')}</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    autoFocus={!!convertSource}
+                    value={received}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => setReceived(e.target.value)}
+                    className="mt-1.5 h-9 w-full rounded-lg border border-border px-2.5 text-right text-sm font-semibold tabular-nums outline-none focus:border-accent"
+                  />
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">{t('sales.balance')}</div>
+                  <div className="mt-1.5 flex h-9 items-center text-xl font-bold leading-none tabular-nums text-info">
+                    ₹ {formatINR(balanceDec.toFixed(2))}
+                  </div>
+                </div>
+              </>
+            )}
+
             <div>
-              <div className="text-[11px] font-bold uppercase tracking-wide text-muted">{t('sales.netTotal')}</div>
-              <div className="text-2xl font-extrabold tabular-nums text-danger">
+              <div className="text-[11px] font-bold uppercase leading-none tracking-wide text-muted">{t('sales.netTotal')}</div>
+              <div className="mt-1.5 flex h-9 items-center text-2xl font-extrabold leading-none tabular-nums text-danger">
                 ₹ {formatINR(calc.total)}
               </div>
-              <div className="text-[11px] tabular-nums text-muted">
+              <div className="mt-1 text-[11px] tabular-nums text-muted">
                 {t('sales.roundOff')}: {calc.roundOff}
                 {Number(calc.cgst) > 0 && ` · CGST ₹${formatINR(calc.cgst)}`}
                 {Number(calc.sgst) > 0 && ` · SGST ₹${formatINR(calc.sgst)}`}
                 {Number(calc.igst) > 0 && ` · IGST ₹${formatINR(calc.igst)}`}
               </div>
             </div>
-
-            <div className="w-32">
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted">{t('sales.received')}</label>
-              <input
-                type="number"
-                step="0.01"
-                value={received}
-                onChange={(e) => setReceived(e.target.value)}
-                className="mt-0.5 h-9 w-full rounded-lg border border-border px-2.5 text-right text-sm font-semibold tabular-nums outline-none focus:border-accent"
-              />
-            </div>
-
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">{t('sales.balance')}</div>
-              <div className="text-xl font-bold tabular-nums text-info">
-                ₹ {formatINR(balanceDec.toFixed(2))}
-              </div>
-            </div>
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" disabled={saving} onClick={() => void saveBillAction('DELIVERY_CHALLAN')}>
-              Dc
-            </Button>
             <Button size="sm" variant="secondary" disabled={saving} onClick={() => void saveBillAction('QUOTATION')}>
               Quotation
             </Button>
@@ -1457,11 +2107,11 @@ function SalesEntry({
                 Cancel Order
               </Button>
             )}
-            <Button disabled={saving} onClick={() => void saveBillAction()}>
-              {saving ? t('common.saving') : editingId ? t('common.edit') : t('common.save')}
-            </Button>
             <Button variant="ghost" onClick={onCancel}>
               {t('common.exit')}
+            </Button>
+            <Button disabled={saving} onClick={() => void saveBillAction()}>
+              {saving ? t('common.saving') : editingId ? t('common.edit') : t('common.save')}
             </Button>
           </div>
         </div>
@@ -1470,6 +2120,9 @@ function SalesEntry({
       {/* Addons Modal (Transport / E-Way + Freight + Other Charges) */}
       <Modal open={addonsOpen} title="Addons: Transport, Freight & Other Charges" onClose={() => setAddonsOpen(false)}>
         <div className="space-y-3">
+          <div className="rounded-lg border border-border bg-zebra/50 px-3 py-2 text-[11px] text-muted">
+            Freight &amp; Other Charges are added once post-tax to Net Total (no double-counting). Blank fields auto-fill from the selected party &amp; your Settings defaults.
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Input label="Freight" type="number" step="0.01" value={freight} onChange={(e) => setFreight(e.target.value)} />
             <Input label="Other Charges" type="number" step="0.01" value={otherCharges} onChange={(e) => setOtherCharges(e.target.value)} />
@@ -1487,11 +2140,47 @@ function SalesEntry({
                 key={k}
                 label={lbl}
                 value={transport[k!] ?? ''}
-                onChange={(e) => setTransport((t) => ({ ...t, [k!]: e.target.value }))}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setTransport((t) => {
+                    const next: Record<string, string> = { ...t, [k!]: val };
+                    // Auto-fill LR Date from bill date when LR No is entered
+                    if (k === 'lrNo' && val.trim() && !t.lrDate) {
+                      next.lrDate = formatDate(date);
+                    }
+                    return next;
+                  });
+                }}
               />
             ))}
           </div>
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                const defs = loadAddonDefaults(company);
+                if (!editingId && (!freight || freight === '0') && defs.defaultFreight && defs.defaultFreight !== '0') {
+                  setFreight(defs.defaultFreight);
+                }
+                if (!editingId && (!otherCharges || otherCharges === '0') && defs.defaultOtherCharges && defs.defaultOtherCharges !== '0') {
+                  setOtherCharges(defs.defaultOtherCharges);
+                }
+                setTransport((prev) => ({
+                  ...prev,
+                  dispatchedThrough: prev.dispatchedThrough || defs.dispatchedThrough || '',
+                  vehicleNo: prev.vehicleNo || defs.vehicleNo || '',
+                  deliveryNote: prev.deliveryNote || defs.deliveryNote || '',
+                  termsOfPayment:
+                    prev.termsOfPayment || defs.termsOfPayment || (creditCash === 'CASH' ? 'Immediate / Cash' : 'Credit'),
+                  destination: prev.destination || (defs.autoFillFromParty ? party?.city ?? '' : ''),
+                  placeOfSupply:
+                    prev.placeOfSupply || (defs.autoFillFromParty ? formatPlaceOfSupply(party?.stateCode) : ''),
+                }));
+              }}
+            >
+              Auto-fill
+            </Button>
             <Button onClick={() => setAddonsOpen(false)}>Done</Button>
           </div>
         </div>
@@ -1519,7 +2208,7 @@ function SalesEntry({
       {/* Paste Excel Modal */}
       <Modal open={pasteOpen} title="Paste Lines from Excel" onClose={() => setPasteOpen(false)}>
         <div className="space-y-3">
-          <p className="text-xs text-muted">Paste rows with columns: <code>ItemCodeOrName [Tab] Qty [Tab] Rate(optional)</code></p>
+          <p className="text-xs text-muted">Paste rows with columns: <code>ProductCodeOrName [Tab] Qty [Tab] Rate(optional)</code></p>
           <textarea
             rows={6}
             value={pasteText}
@@ -1556,7 +2245,11 @@ function SalesEntry({
               variant="ghost"
               onClick={() => {
                 setBillDiscVal('0');
-                setLines((prev) => prev.map((l) => (l.itemId ? { ...l, discountPct: '0.00' } : l)));
+                setLines((prev) =>
+                  prev.map((l) =>
+                    l.itemId ? { ...l, discountMode: 'pct', discountPct: '0', discountAmt: '0.00' } : l,
+                  ),
+                );
                 setDiscountOpen(false);
               }}
             >
@@ -1616,9 +2309,9 @@ function SalesEntry({
                     <tr className="border-b border-border">
                       <th className="px-2 py-1.5">Date</th>
                       <th className="px-2 py-1.5">Source</th>
-                      <th className="px-2 py-1.5 text-right">Qty</th>
-                      <th className="px-2 py-1.5 text-right">Rate</th>
-                      <th className="px-2 py-1.5 text-right">Balance</th>
+                      <th className="px-2 py-1.5 text-left">Qty</th>
+                      <th className="px-2 py-1.5 text-left">Rate</th>
+                      <th className="px-2 py-1.5 text-left">Balance</th>
                       <th className="px-2 py-1.5">Note</th>
                     </tr>
                   </thead>
@@ -1627,11 +2320,11 @@ function SalesEntry({
                       <tr key={m.id} className="border-b border-border">
                         <td className="px-2 py-1 tabular-nums">{formatDate(m.date)}</td>
                         <td className="px-2 py-1"><Badge>{m.sourceType.replaceAll('_', ' ')}</Badge></td>
-                        <td className={`px-2 py-1 text-right tabular-nums font-semibold ${Number(m.qty) < 0 ? 'text-danger' : 'text-success'}`}>
+                        <td className={`px-2 py-1 text-left tabular-nums font-semibold ${Number(m.qty) < 0 ? 'text-danger' : 'text-success'}`}>
                           {Number(m.qty) > 0 ? `+${m.qty}` : m.qty}
                         </td>
-                        <td className="px-2 py-1 text-right tabular-nums">₹ {formatINR(m.rate)}</td>
-                        <td className="px-2 py-1 text-right tabular-nums">{m.balance}</td>
+                        <td className="px-2 py-1 text-left tabular-nums">₹ {formatINR(m.rate)}</td>
+                        <td className="px-2 py-1 text-left tabular-nums">{m.balance}</td>
                         <td className="px-2 py-1 text-muted">{m.note ?? '—'}</td>
                       </tr>
                     ))}
@@ -1694,8 +2387,16 @@ function PrintShareModal({ bill, onClose }: { bill: BillDto | null; onClose: () 
             </label>
           ))}
         </div>
-        <div className="grid grid-cols-3 gap-2 pt-2">
+        <div className="grid grid-cols-2 gap-2 pt-2 sm:grid-cols-4">
           <Button size="sm" onClick={openPdf} className="whitespace-nowrap"><FileText className="h-3.5 w-3.5" /> Preview / PDF</Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => apiDownload(`/print/${bill.id}/excel`, `bill-${bill.billNumber.replaceAll('/', '-')}.xlsx`)}
+            className="whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" /> Download Excel
+          </Button>
           <Button size="sm" variant="secondary" onClick={() => share('gmail')} className="whitespace-nowrap"><Mail className="h-3.5 w-3.5" /> Send Gmail</Button>
           <Button size="sm" variant="secondary" onClick={() => share('whatsapp')} className="whitespace-nowrap"><MessageSquare className="h-3.5 w-3.5" /> WhatsApp</Button>
         </div>

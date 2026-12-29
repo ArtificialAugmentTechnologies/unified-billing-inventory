@@ -10,14 +10,12 @@ import {
   BookOpen,
   Boxes,
   Building2,
-  CheckCircle2,
   Factory,
   MapPin,
   Package,
   Phone,
   Plus,
   Receipt,
-  ShieldCheck,
   ShoppingCart,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -50,7 +48,6 @@ export function HomePage() {
   const co = companyQuery.data;
 
   const companyName = co?.name ?? (isBhagavathi ? 'Sri Bhagavathi Fittings' : 'Sri Angalamman Fittings');
-  const divisionBadge = isBhagavathi ? 'Hardware & Welding Fittings Division' : 'Two-Wheeler Accessories & Spares Division';
   const companyBio = isBhagavathi
     ? 'Supplying welding consumables, heavy hardware, and agricultural fittings across Salem & Tamil Nadu with GST-compliant invoicing and supplier tracking.'
     : 'Manufacturing & wholesaling two-wheeler bumpers, crash guards, backrest sets, and spares with real-time production, stock, and dealer billing.';
@@ -61,6 +58,7 @@ export function HomePage() {
         {
           title: 'Hardware & Tax Billing',
           code: 'SALES / GST',
+          shortcut: 'Alt + 1',
           desc: 'Issue hardware & GST invoices, estimates, and print A4/Half-A4 bills.',
           to: '/sales?new=1',
           icon: Receipt,
@@ -70,6 +68,7 @@ export function HomePage() {
         {
           title: 'Supplier Purchase Entry',
           code: 'PURCHASE',
+          shortcut: 'Alt + 2',
           desc: 'Log supplier hardware & welding bills, freight, and payment settlements.',
           to: '/purchases?new=1',
           icon: ShoppingCart,
@@ -79,6 +78,7 @@ export function HomePage() {
         {
           title: 'Hardware Stock & Ledger',
           code: 'INVENTORY',
+          shortcut: 'Alt + 3',
           desc: 'Check live warehouse quantities, low-stock alerts & stock adjustments.',
           to: '/inventory',
           icon: Boxes,
@@ -87,7 +87,8 @@ export function HomePage() {
         },
         {
           title: 'Product & HSN Catalog',
-          code: 'ITEMS',
+          code: 'PRODUCTS',
+          shortcut: 'Alt + 5',
           desc: 'Browse hardware SKUs, HSN codes, GST slabs & dealer/retail rates.',
           to: '/items',
           icon: Package,
@@ -97,6 +98,7 @@ export function HomePage() {
         {
           title: 'Customers & Suppliers',
           code: 'LEDGERS',
+          shortcut: 'Alt + 6',
           desc: 'Manage buyer/seller accounts, GSTINs, balances & party statements.',
           to: '/ledgers/new',
           icon: BookOpen,
@@ -106,6 +108,7 @@ export function HomePage() {
         {
           title: 'Past Bills & FY Archive',
           code: 'ARCHIVE',
+          shortcut: 'Alt + 9',
           desc: 'Search previous financial year bills, totals & party-wise history.',
           to: '/past-bills',
           icon: Archive,
@@ -117,6 +120,7 @@ export function HomePage() {
         {
           title: 'Two-Wheeler GST Billing',
           code: 'SALES / GST',
+          shortcut: 'Alt + 1',
           desc: 'Create dealer GST invoices, delivery challans & copy previous bills.',
           to: '/sales?new=1',
           icon: Receipt,
@@ -126,6 +130,7 @@ export function HomePage() {
         {
           title: 'Raw Material Purchases',
           code: 'PURCHASE',
+          shortcut: 'Alt + 2',
           desc: 'Record electroplating, pipe & fastener supplier bills with auto-stock.',
           to: '/purchases?new=1',
           icon: ShoppingCart,
@@ -135,6 +140,7 @@ export function HomePage() {
         {
           title: 'Production & Assembly',
           code: 'PRODUCTION',
+          shortcut: 'Alt + 4',
           desc: 'Convert raw materials into finished bumpers, guards & track unit cost.',
           to: '/production',
           icon: Factory,
@@ -144,6 +150,7 @@ export function HomePage() {
         {
           title: 'Spares & Stock Ledger',
           code: 'INVENTORY',
+          shortcut: 'Alt + 3',
           desc: 'Monitor finished goods & raw stock levels with full movement history.',
           to: '/inventory',
           icon: Boxes,
@@ -153,6 +160,7 @@ export function HomePage() {
         {
           title: 'Dealers & Party Ledgers',
           code: 'LEDGERS',
+          shortcut: 'Alt + 6',
           desc: 'Add two-wheeler dealers, check live CR/DR balances & statements.',
           to: '/ledgers/new',
           icon: BookOpen,
@@ -162,6 +170,7 @@ export function HomePage() {
         {
           title: 'GST & TaxWise Reports',
           code: 'REPORTS',
+          shortcut: 'Alt + 8',
           desc: 'Export GSTR summaries, HSN totals, sales & purchase registers.',
           to: '/reports',
           icon: BarChart3,
@@ -171,10 +180,10 @@ export function HomePage() {
       ];
 
   return (
-    <div className="space-y-5">
-      {/* Seamless Full-Bleed Blended Hero Welcome Card (adapts to V1 dark Plum vs V2/V3 light) */}
+    <div className="flex flex-col gap-4 lg:h-[calc(100dvh-74px)] lg:overflow-hidden">
+      {/* Band 1: Seamless Full-Height Adaptive Hero Welcome Banner */}
       <div
-        className={`relative overflow-hidden rounded-2xl border shadow-sm min-h-[290px] ${
+        className={`relative min-h-[290px] flex-[1.5] overflow-hidden rounded-2xl border shadow-sm ${
           uiTheme === 'v1' ? 'border-[#4A265A] bg-[#23112B]' : 'border-border bg-surface'
         }`}
       >
@@ -193,80 +202,74 @@ export function HomePage() {
           }}
         />
 
-        <div className="relative z-10 flex max-w-2xl flex-col justify-between p-6 lg:p-8">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="relative z-10 flex h-full max-w-2xl flex-col justify-center p-6 lg:px-8 lg:py-7">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
               <span
-                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold shadow-2xs ${
+                className={`hero-welcome-reveal text-3xl font-extrabold tracking-tight sm:text-4xl ${
                   uiTheme === 'v1'
-                    ? 'border-[#E5B869]/40 bg-white/10 text-[#F3D28F]'
-                    : 'border-accent/80 bg-white/90 text-ink'
+                    ? 'bg-gradient-to-r from-[#F6E082] via-[#E5B869] to-white bg-clip-text text-transparent'
+                    : 'bg-gradient-to-r from-[#28104F] via-[#572F95] to-[#B78D33] bg-clip-text text-transparent'
+                }`}
+              >
+                Welcome Back
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 font-mono text-xs font-medium ${
+                  uiTheme === 'v1' ? 'text-purple-200/80' : 'text-muted'
                 }`}
               >
                 <span className="h-2 w-2 rounded-full bg-success" />
-                WELCOME BACK · {formatDate(new Date())}
-              </span>
-              <span
-                className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold ${
-                  uiTheme === 'v1'
-                    ? 'border border-[#E5B869]/35 bg-[#331A3F] text-[#E5B869]'
-                    : 'bg-navy text-accent'
-                }`}
-              >
-                {divisionBadge}
+                {formatDate(new Date())}
               </span>
             </div>
 
-            <h1 className={`text-2xl font-extrabold tracking-tight sm:text-3xl ${uiTheme === 'v1' ? 'text-white' : 'text-ink'}`}>
-              {companyName}
-            </h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className={`hero-welcome-title text-xl font-extrabold tracking-tight sm:text-2xl ${uiTheme === 'v1' ? 'text-white' : 'text-ink'}`}>
+                {companyName}
+              </h1>
+            </div>
 
             <p className={`text-sm font-medium leading-relaxed ${uiTheme === 'v1' ? 'text-purple-100/85' : 'text-muted'}`}>
               {companyBio}
             </p>
 
-            {/* Live Company Information Strip */}
-            <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[11px]">
+            {/* Live Company Information Strip (plain text, no boxes) */}
+            <div className="flex flex-col gap-1.5 pt-0.5 font-mono text-[11px]">
               {co?.gstin && (
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold ${
-                    uiTheme === 'v1'
-                      ? 'border-white/15 bg-white/10 text-white'
-                      : 'border-border bg-white/90 text-ink'
+                  className={`inline-flex items-center gap-1.5 font-semibold ${
+                    uiTheme === 'v1' ? 'text-white/95' : 'text-ink'
                   }`}
                 >
-                  <Building2 className={`h-3.5 w-3.5 ${uiTheme === 'v1' ? 'text-[#E5B869]' : 'text-primary'}`} />
+                  <Building2 className={`h-3.5 w-3.5 shrink-0 ${uiTheme === 'v1' ? 'text-[#E5B869]' : 'text-primary'}`} />
                   GSTIN: {co.gstin}
                 </span>
               )}
               {co?.addressLines?.length ? (
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 ${
-                    uiTheme === 'v1'
-                      ? 'border-white/15 bg-white/10 text-purple-100'
-                      : 'border-border bg-white/90 text-ink'
+                  className={`inline-flex items-center gap-1.5 ${
+                    uiTheme === 'v1' ? 'text-purple-100/90' : 'text-ink/85'
                   }`}
                 >
-                  <MapPin className={`h-3.5 w-3.5 ${uiTheme === 'v1' ? 'text-[#E5B869]' : 'text-warning'}`} />
+                  <MapPin className={`h-3.5 w-3.5 shrink-0 ${uiTheme === 'v1' ? 'text-[#E5B869]' : 'text-warning'}`} />
                   {co.addressLines.join(', ')}
                 </span>
               ) : null}
               {co?.phones?.length ? (
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 ${
-                    uiTheme === 'v1'
-                      ? 'border-white/15 bg-white/10 text-purple-100'
-                      : 'border-border bg-white/90 text-ink'
+                  className={`inline-flex items-center gap-1.5 ${
+                    uiTheme === 'v1' ? 'text-purple-100/90' : 'text-ink/85'
                   }`}
                 >
-                  <Phone className={`h-3.5 w-3.5 ${uiTheme === 'v1' ? 'text-emerald-300' : 'text-success'}`} />
+                  <Phone className={`h-3.5 w-3.5 shrink-0 ${uiTheme === 'v1' ? 'text-emerald-300' : 'text-success'}`} />
                   {co.phones[0]}
                 </span>
               ) : null}
             </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
+          <div className="mt-5 flex flex-wrap items-center gap-3">
             <Link
               to="/sales?new=1"
               className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm transition-all ${
@@ -281,7 +284,7 @@ export function HomePage() {
             </Link>
             <Link
               to="/reports"
-              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold shadow-2xs transition-colors ${
+              className={`inline-flex items-center gap-2 rounded-xl border px-5 py-2.5 text-sm font-semibold shadow-2xs transition-colors ${
                 uiTheme === 'v1'
                   ? 'border-white/25 bg-white/10 text-white hover:bg-white/20'
                   : 'border-border bg-white/95 text-ink hover:bg-zebra'
@@ -294,15 +297,15 @@ export function HomePage() {
         </div>
       </div>
 
-      {/* Company-Tailored Quick Workspace Cards */}
-      <div>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-[#28104F]">
+      {/* Band 2: Proportional 3×2 Quick Workspace Grid */}
+      <div className="flex min-h-0 flex-[1.15] flex-col">
+        <div className="mb-2 flex shrink-0 items-center justify-between">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#28104F]">
             {isBhagavathi ? 'Bhagavathi Quick Workspace' : 'Angalamman Quick Workspace'}
           </h2>
-          <span className="font-mono text-xs font-medium text-muted">SELECT MODULE</span>
+          <span className="font-mono text-[10.5px] font-medium text-muted">SELECT MODULE</span>
         </div>
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:grid-rows-2">
           {quickLinks.map((q, idx) => {
             if (uiTheme === 'v2') {
               const lightTints = [
@@ -317,9 +320,9 @@ export function HomePage() {
                 <Link
                   key={q.title}
                   to={q.to}
-                  className={`group flex items-start gap-3.5 rounded-2xl border bg-gradient-to-br p-4 shadow-2xs transition-all hover:-translate-y-0.5 hover:shadow-md ${lightTints[idx % lightTints.length]}`}
+                  className={`group flex h-full items-center gap-3.5 rounded-2xl border bg-gradient-to-br p-4 shadow-2xs transition-all hover:-translate-y-0.5 hover:shadow-md ${lightTints[idx % lightTints.length]}`}
                 >
-                  <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-xs ${q.iconCls}`}>
+                  <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl shadow-xs ${q.iconCls}`}>
                     <q.icon className="h-5 w-5" />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -327,10 +330,15 @@ export function HomePage() {
                       <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted">
                         {q.code}
                       </span>
-                      <ArrowRight className="h-3.5 w-3.5 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                      <div className="flex items-center gap-1.5">
+                        <kbd className="rounded border border-border bg-zebra px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-ink">
+                          {q.shortcut}
+                        </kbd>
+                        <ArrowRight className="h-3.5 w-3.5 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                      </div>
                     </div>
-                    <h3 className="mt-0.5 text-sm font-bold text-ink group-hover:text-primary">{q.title}</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted">{q.desc}</p>
+                    <h3 className="mt-1 text-[15px] font-bold text-ink group-hover:text-primary">{q.title}</h3>
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted">{q.desc}</p>
                   </div>
                 </Link>
               );
@@ -359,9 +367,9 @@ export function HomePage() {
                 key={q.title}
                 to={q.to}
                 style={{ backgroundImage: mixedStyles[idx % mixedStyles.length] }}
-                className="group flex items-start gap-3.5 rounded-2xl border border-[#572F95]/45 p-4 text-white shadow-md transition-all hover:-translate-y-0.5 hover:border-[#E1C07B]/60 hover:shadow-lg"
+                className="group flex h-full items-center gap-3.5 rounded-2xl border border-[#572F95]/45 p-4 text-white shadow-md transition-all hover:-translate-y-0.5 hover:border-[#E1C07B]/60 hover:shadow-lg"
               >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/12 text-[#E1C07B] ring-1 ring-[#E1C07B]/35 shadow-xs">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/12 text-[#E1C07B] ring-1 ring-[#E1C07B]/35 shadow-xs">
                   <q.icon className="h-5 w-5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -369,39 +377,20 @@ export function HomePage() {
                     <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#E1C07B]">
                       {q.code}
                     </span>
-                    <ArrowRight className="h-3.5 w-3.5 text-[#E1C07B]/80 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E1C07B]" />
+                    <div className="flex items-center gap-1.5">
+                      <kbd className="rounded border border-[#E1C07B]/35 bg-white/10 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#E1C07B]">
+                        {q.shortcut}
+                      </kbd>
+                      <ArrowRight className="h-3.5 w-3.5 text-[#E1C07B]/80 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E1C07B]" />
+                    </div>
                   </div>
-                  <h3 className="mt-0.5 text-sm font-bold text-white">{q.title}</h3>
-                  <p className="mt-1 text-xs leading-relaxed text-purple-100/80">{q.desc}</p>
+                  <h3 className="mt-1 text-[15px] font-bold text-white">{q.title}</h3>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-purple-100/80">{q.desc}</p>
                 </div>
               </Link>
             );
           })}
         </div>
-      </div>
-
-      {/* Bottom System Highlights */}
-      <div
-        className={`grid gap-2.5 rounded-2xl border p-3.5 sm:grid-cols-2 lg:grid-cols-4 ${
-          uiTheme === 'v1' ? 'border-[#4A265A] bg-[#23112B]/95' : 'border-border bg-surface/90'
-        }`}
-      >
-        {[
-          { label: 'GST & HSN Compliant', icon: CheckCircle2 },
-          { label: 'Gap-Free Bill Numbering', icon: CheckCircle2 },
-          { label: 'Real-Time Stock Sync', icon: CheckCircle2 },
-          { label: 'Strict Company Isolation', icon: ShieldCheck },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className={`flex items-center gap-2 rounded-xl px-3 py-2 font-mono text-[11px] font-semibold ${
-              uiTheme === 'v1' ? 'bg-[#331A3F] text-white' : 'bg-zebra text-ink'
-            }`}
-          >
-            <item.icon className={`h-4 w-4 shrink-0 ${uiTheme === 'v1' ? 'text-[#E5B869]' : 'text-success'}`} />
-            <span>{item.label}</span>
-          </div>
-        ))}
       </div>
     </div>
   );

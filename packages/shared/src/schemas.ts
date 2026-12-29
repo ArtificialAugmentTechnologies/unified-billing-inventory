@@ -61,7 +61,7 @@ export const gstinSchema = z.preprocess(
     .optional(),
 );
 
-export const PARTY_CATEGORIES = ['BUYER', 'SELLER'] as const;
+export const PARTY_CATEGORIES = ['BUYER', 'SELLER', 'BOTH'] as const;
 export const DRCR = ['DR', 'CR'] as const;
 
 export const ledgerInputSchema = z.object({
@@ -177,6 +177,10 @@ export const PURCHASE_DOC_TYPES = [
   'RCM',
 ] as const;
 
+export const QUOTATION_DOC_TYPES = ['QUOTATION', 'ESTIMATE'] as const;
+export const isQuotationDocType = (docType: string): boolean =>
+  docType === 'QUOTATION' || docType === 'ESTIMATE';
+
 export const ALL_BILL_DOC_TYPES = [...SALES_DOC_TYPES, ...PURCHASE_DOC_TYPES] as const;
 
 export const transportDetailsSchema = z
@@ -206,7 +210,8 @@ export const billLineInputSchema = z.object({
   qty: qtyString,
   unitId: z.string().uuid(),
   rate: moneyString,
-  discountPct: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/).default('0'),
+  discountPct: z.string().regex(/^(100(\.0{1,2})?|\d{1,2}(\.\d{1,2})?)$/).default('0'),
+  discountAmt: moneyString.optional(),
 });
 
 export const billInputSchema = z.object({
@@ -222,6 +227,8 @@ export const billInputSchema = z.object({
   freight: moneyString.default('0'),
   otherCharges: moneyString.default('0'),
   received: moneyString.default('0'),
+  validUntil: z.preprocess(emptyToUndef, z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()),
+  convertedFromId: z.string().uuid().optional().nullable(),
   transport: transportDetailsSchema,
   lines: z.array(billLineInputSchema).min(1, 'At least one line item is required').max(200),
 });
@@ -229,6 +236,10 @@ export type BillInput = z.infer<typeof billInputSchema>;
 
 export const cancelBillSchema = z.object({
   reason: z.string().trim().min(2, 'Cancellation reason is required').max(300),
+});
+
+export const markQuotationLostSchema = z.object({
+  reason: optionalText(300),
 });
 
 // ---------- Stock & Production ----------

@@ -5,7 +5,7 @@
     "twoCompanies": "Two Companies · One Platform",
     "switchCompany": "Switch Company",
     "staffName": "Staff name",
-    "searchPlaceholder": "Search items or codes… (Ctrl + K)",
+    "searchPlaceholder": "Search products or codes… (Ctrl + K)",
     "loading": "Loading…"
   },
   "nav": {
@@ -14,7 +14,7 @@
     "purchases": "Purchases",
     "inventory": "Inventory",
     "production": "Production",
-    "items": "Items",
+    "items": "Products",
     "ledgers": "Ledgers",
     "vouchers": "Vouchers",
     "reports": "Reports",
@@ -51,7 +51,7 @@
     "quickActions": "Quick Actions",
     "newBill": "New Bill",
     "createLedger": "Create Ledger",
-    "addItem": "Add Item",
+    "addItem": "Add Product",
     "addPurchase": "Add Purchase",
     "lowStock": "Low Stock",
     "recentTxns": "Recent Transactions",
@@ -76,7 +76,7 @@
     "lastPurchaseCost": "Last purchase cost",
     "sno": "Sno",
     "code": "Code",
-    "itemName": "Item Name",
+    "itemName": "Product Name",
     "qty": "Quantity",
     "rate": "Rate",
     "amount": "Amount",
@@ -122,8 +122,8 @@
     "openingBalance": "Opening Balance"
   },
   "items": {
-    "title": "Items",
-    "newItem": "New Item",
+    "title": "Products",
+    "newItem": "New Product",
     "hsn": "HSN/SAC",
     "gst": "GST %",
     "saleRate": "Sale Rate",

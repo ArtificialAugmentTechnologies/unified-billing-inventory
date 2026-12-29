@@ -185,4 +185,92 @@ describe('Phases 1B–2 end-to-end flows', () => {
     expect(b.doNotRemind).toBe(true);
     expect(b.eligible).toBe(false);
   });
+
+  it('handles Quotation/Estimation lifecycle: ignores received, skips stock/reports/outstanding, converts once, and marks lost', async () => {
+    const a = await h.login('ANGALAMMAN');
+    const today = new Date().toISOString().slice(0, 10);
+    const stockBefore = (await a.get(`/api/v1/items/${itemId}`).expect(200)).body.stock;
+
+    // 1. Create Quotation with received=500 and CASH mode -> backend must force received=0.00, status=PENDING, validUntil saved
+    const qRes = await a
+      .post('/api/v1/sales')
+      .send({
+        docType: 'QUOTATION',
+        date: today,
+        validUntil: '2026-12-31',
+        partyId: buyerId,
+        creditCash: 'CASH',
+        received: '500.00',
+        lines: [{ itemId, description: 'Finished Bumper', hsn: '87141090', gstPercent: '18.00', qty: '2', unitId, rate: '500.00', discountPct: '0' }],
+      })
+      .expect(201);
+
+    expect(qRes.body.received).toBe('0.00');
+    expect(qRes.body.quotationStatus).toBe('PENDING');
+    expect(qRes.body.validUntil).toBe('2026-12-31');
+
+    // Stock must not change
+    const stockAfterQuote = (await a.get(`/api/v1/items/${itemId}`).expect(200)).body.stock;
+    expect(stockAfterQuote).toBe(stockBefore);
+
+    // Must not appear in sales/GST/all-series/day-book reports or outstanding
+    const [reg, allSer, dayBk, outst] = await Promise.all([
+      a.get('/api/v1/reports/sales-register').expect(200),
+      a.get('/api/v1/reports/all-series').expect(200),
+      a.get('/api/v1/reports/day-book').expect(200),
+      a.get('/api/v1/outstanding?type=RECEIVABLE').expect(200),
+    ]);
+    expect(reg.body.items.some((x: { id: string }) => x.id === qRes.body.id)).toBe(false);
+    expect(allSer.body.items.some((x: { id: string }) => x.id === qRes.body.id)).toBe(false);
+    expect(dayBk.body.items.some((x: { id: string }) => x.id === qRes.body.id)).toBe(false);
+    expect(outst.body.items.some((x: { billId: string }) => x.billId === qRes.body.id)).toBe(false);
+
+    // 2. Convert to Sale by saving a SALE_GST with convertedFromId and received=200
+    const saleRes = await a
+      .post('/api/v1/sales')
+      .send({
+        docType: 'SALE_GST',
+        date: today,
+        partyId: buyerId,
+        creditCash: 'CREDIT',
+        received: '200.00',
+        convertedFromId: qRes.body.id,
+        lines: [{ itemId, description: 'Finished Bumper', hsn: '87141090', gstPercent: '18.00', qty: '2', unitId, rate: '500.00', discountPct: '0' }],
+      })
+      .expect(201);
+    expect(saleRes.body.received).toBe('200.00');
+
+    // Source quotation must now be CONVERTED and cannot be converted again
+    const qAfter = await a.get(`/api/v1/sales/${qRes.body.id}`).expect(200);
+    expect(qAfter.body.quotationStatus).toBe('CONVERTED');
+    expect(qAfter.body.convertedBillId).toBe(saleRes.body.id);
+
+    await a
+      .post('/api/v1/sales')
+      .send({
+        docType: 'SALE_GST',
+        date: today,
+        partyId: buyerId,
+        convertedFromId: qRes.body.id,
+        lines: [{ itemId, description: 'Finished Bumper', hsn: '87141090', gstPercent: '18.00', qty: '1', unitId, rate: '500.00', discountPct: '0' }],
+      })
+      .expect(409);
+
+    // 3. Create another Quotation and mark it Lost; verify it cannot be converted
+    const q2 = await a
+      .post('/api/v1/sales')
+      .send({
+        docType: 'QUOTATION',
+        date: today,
+        partyId: buyerId,
+        lines: [{ itemId, description: 'Finished Bumper', hsn: '87141090', gstPercent: '18.00', qty: '1', unitId, rate: '500.00', discountPct: '0' }],
+      })
+      .expect(201);
+
+    const lostRes = await a.post(`/api/v1/sales/${q2.body.id}/mark-lost`).send({ reason: 'Price too high' }).expect(200);
+    expect(lostRes.body.quotationStatus).toBe('LOST');
+    expect(lostRes.body.lostReason).toBe('Price too high');
+
+    await a.post(`/api/v1/sales/${q2.body.id}/convert`).send({ targetDocType: 'SALE_GST' }).expect(409);
+  });
 });

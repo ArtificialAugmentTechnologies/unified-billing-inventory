@@ -1,19 +1,93 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { z } from 'zod';
-import { Decimal } from '@ubi/shared';
-import type { DocType } from '../generated/company';
+import { Decimal, formatINR, isQuotationDocType, PURCHASE_DOC_TYPES, SALES_DOC_TYPES } from '@ubi/shared';
+import type { DocType, PrismaClient } from '../generated/company';
 import { mount, validatedQuery } from '../api';
 import { buildWorkbook } from '../services/excel';
+import { renderGenericReportHtml, renderReportPdfBuffer, type GenericReportColumn } from '../services/pdf';
 
 const rangeQuery = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   partyId: z.string().uuid().optional(),
-  format: z.enum(['json', 'xlsx']).default('json'),
+  format: z.enum(['json', 'xlsx', 'pdf']).default('json'),
 });
+
+async function sendReportPdf(opts: {
+  db: PrismaClient;
+  res: Response;
+  filename: string;
+  title: string;
+  from?: string;
+  to?: string;
+  columns: GenericReportColumn[];
+  rows: Record<string, string | number | null | undefined>[];
+  landscape?: boolean;
+}) {
+  const company = await opts.db.companyProfile.findFirstOrThrow();
+  const subtitle = opts.from || opts.to ? `Period: ${opts.from || 'Start'} to ${opts.to || 'Today'}` : 'Period: All Dates';
+
+  let totalNet = new Decimal(0);
+  let totalTaxable = new Decimal(0);
+  let totalGst = new Decimal(0);
+  let paidNet = new Decimal(0);
+  let pendingNet = new Decimal(0);
+  let hasStatus = false;
+
+  for (const r of opts.rows) {
+    const rowTotal =
+      r.total !== undefined ? new Decimal(r.total ?? 0) : r.amount !== undefined ? new Decimal(r.amount ?? 0) : new Decimal(0);
+    totalNet = totalNet.plus(rowTotal);
+    const rowTaxable =
+      r.taxable !== undefined
+        ? new Decimal(r.taxable ?? 0)
+        : new Decimal(r.gst18Taxable ?? 0)
+            .plus(r.gst5Taxable ?? 0)
+            .plus(r.exemptTaxable ?? 0)
+            .plus(r.otherTaxable ?? 0);
+    totalTaxable = totalTaxable.plus(rowTaxable);
+    totalGst = totalGst.plus(r.cgst ?? 0).plus(r.sgst ?? 0).plus(r.igst ?? 0);
+    if (r.paymentStatus !== undefined) {
+      hasStatus = true;
+      if (r.paymentStatus === 'Paid') paidNet = paidNet.plus(rowTotal);
+      else pendingNet = pendingNet.plus(rowTotal);
+    }
+  }
+
+  const summaryItems = hasStatus
+    ? [
+        { label: `Total Net (${opts.rows.length} rows)`, value: `₹ ${formatINR(totalNet.toFixed(2))}` },
+        { label: 'Total Taxable', value: `₹ ${formatINR(totalTaxable.toFixed(2))}` },
+        { label: 'Total GST', value: `₹ ${formatINR(totalGst.toFixed(2))}` },
+        { label: 'Pending', value: `₹ ${formatINR(pendingNet.toFixed(2))}` },
+        { label: 'Paid', value: `₹ ${formatINR(paidNet.toFixed(2))}` },
+      ]
+    : [
+        { label: 'Total Rows', value: String(opts.rows.length) },
+        { label: 'Total Taxable', value: `₹ ${formatINR(totalTaxable.toFixed(2))}` },
+        { label: 'Total GST', value: `₹ ${formatINR(totalGst.toFixed(2))}` },
+        { label: 'Total Net', value: `₹ ${formatINR(totalNet.toFixed(2))}` },
+      ];
+
+  const html = renderGenericReportHtml({
+    company,
+    title: opts.title,
+    subtitle,
+    columns: opts.columns,
+    rows: opts.rows,
+    summaryItems,
+    landscape: opts.landscape ?? opts.columns.length >= 8,
+  });
+  const buf = await renderReportPdfBuffer(html, opts.landscape ?? opts.columns.length >= 8);
+  opts.res.setHeader('Content-Type', 'application/pdf');
+  opts.res.setHeader('Content-Disposition', `attachment; filename="${opts.filename}.pdf"`);
+  opts.res.send(buf);
+}
 
 const SALES_TAX_DOCS: DocType[] = ['SALE_GST', 'SALE_HARDWARE', 'SALE_EXPORT'];
 const PURCHASE_DOCS: DocType[] = ['PURCHASE', 'RCM'];
+const DASHBOARD_SALES_DOCS: DocType[] = SALES_DOC_TYPES.filter((d) => !isQuotationDocType(d)) as DocType[];
+const DASHBOARD_PURCHASE_DOCS: DocType[] = [...PURCHASE_DOC_TYPES] as DocType[];
 
 function dateFilter(from?: string, to?: string) {
   if (!from && !to) return {};
@@ -39,16 +113,22 @@ export function reportRoutes(): Router {
     handler: async (req, res) => {
       const db = req.db!;
       const q = validatedQuery<{ period: '7d' | 'week' | 'month' | 'year'; from?: string; to?: string }>(req);
-      const [salesBills, purchBills, vouchers, items, sums] = await Promise.all([
+      const [salesBills, purchBills, recentRawBills, vouchers, items, sums] = await Promise.all([
         db.bill.findMany({
-          where: { docType: { in: SALES_TAX_DOCS }, status: 'ACTIVE' },
+          where: { docType: { in: DASHBOARD_SALES_DOCS }, status: 'ACTIVE', convertedBillId: null },
           include: { party: { select: { id: true, name: true } }, allocations: { where: { voucher: { status: 'ACTIVE' } } } },
           orderBy: { date: 'desc' },
         }),
         db.bill.findMany({
-          where: { docType: { in: PURCHASE_DOCS }, status: 'ACTIVE' },
+          where: { docType: { in: DASHBOARD_PURCHASE_DOCS }, status: 'ACTIVE', convertedBillId: null },
           include: { party: { select: { id: true, name: true } }, allocations: { where: { voucher: { status: 'ACTIVE' } } } },
           orderBy: { date: 'desc' },
+        }),
+        db.bill.findMany({
+          where: { status: 'ACTIVE' },
+          include: { party: { select: { id: true, name: true } }, allocations: { where: { voucher: { status: 'ACTIVE' } } } },
+          orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+          take: 8,
         }),
         db.voucher.findMany({ where: { status: 'ACTIVE' } }),
         db.item.findMany({
@@ -158,19 +238,32 @@ export function reportRoutes(): Router {
         .slice(0, 5)
         .map((c) => ({ name: c.name, total: c.total.toFixed(2) }));
 
-      // Recent transactions
-      const recent = [...salesBills.slice(0, 5), ...purchBills.slice(0, 5)]
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-        .slice(0, 6)
-        .map((b) => ({
-          id: b.id,
-          type: SALES_TAX_DOCS.includes(b.docType) ? 'Sale' : 'Purchase',
-          billNumber: b.billNumber,
-          partyName: b.party.name,
-          amount: b.total.toFixed(2),
-          date: b.date.toISOString().slice(0, 10),
-          status: new Decimal(b.received).gte(b.total) ? 'Paid' : 'Credit',
-        }));
+      // Recent transactions across Invoices, Orders, Quotations, Challans & Purchases
+      const txTypeLabel = (dt: DocType) => {
+        if (dt === 'SALES_ORDER') return 'Sales Order';
+        if (dt === 'PURCHASE_ORDER') return 'Purchase Order';
+        if (dt === 'DELIVERY_CHALLAN') return 'Challan';
+        if (dt === 'QUOTATION') return 'Quotation';
+        if (dt === 'ESTIMATE') return 'Estimate';
+        if ((PURCHASE_DOC_TYPES as readonly string[]).includes(dt)) return 'Purchase';
+        return 'Sale';
+      };
+      const recent = recentRawBills
+        .slice(0, 8)
+        .map((b) => {
+          const alloc = b.allocations.reduce((a, x) => a.plus(x.amount), new Decimal(0));
+          const paid = new Decimal(b.received).plus(alloc).gte(b.total);
+          return {
+            id: b.id,
+            docType: b.docType,
+            type: txTypeLabel(b.docType),
+            billNumber: b.billNumber,
+            partyName: b.party.name,
+            amount: b.total.toFixed(2),
+            date: b.date.toISOString().slice(0, 10),
+            status: paid ? 'Paid' : 'Pending',
+          };
+        });
 
       const series: { label: string; sales: number; purchases: number }[] = [];
       if (q.period === 'year' && !q.from && !q.to) {
@@ -276,6 +369,31 @@ export function reportRoutes(): Router {
           res.send(buf);
           return;
         }
+        if (q.format === 'pdf') {
+          await sendReportPdf({
+            db: req.db!,
+            res,
+            filename: path.slice(1),
+            title,
+            from: q.from,
+            to: q.to,
+            columns: [
+              { key: 'date', header: 'Date', align: 'center' },
+              { key: 'billNumber', header: 'Bill No' },
+              { key: 'partyName', header: 'Party' },
+              { key: 'gstin', header: 'GSTIN' },
+              { key: 'taxable', header: 'Taxable', align: 'right' },
+              { key: 'cgst', header: 'CGST', align: 'right' },
+              { key: 'sgst', header: 'SGST', align: 'right' },
+              { key: 'igst', header: 'IGST', align: 'right' },
+              { key: 'roundOff', header: 'R.Off', align: 'right' },
+              { key: 'total', header: 'Total', align: 'right' },
+            ],
+            rows,
+            landscape: true,
+          });
+          return;
+        }
         res.json({ items: rows });
       },
     });
@@ -338,6 +456,34 @@ export function reportRoutes(): Router {
         res.send(buf);
         return;
       }
+      if (q.format === 'pdf') {
+        await sendReportPdf({
+          db: req.db!,
+          res,
+          filename: 'taxwise-sales',
+          title: 'TaxWise Sales Report',
+          from: q.from,
+          to: q.to,
+          columns: [
+            { key: 'sno', header: 'SNo', align: 'center' },
+            { key: 'date', header: 'Date', align: 'center' },
+            { key: 'billNumber', header: 'Bill No' },
+            { key: 'partyName', header: 'Party' },
+            { key: 'state', header: 'State' },
+            { key: 'gst18Taxable', header: '18% Tax', align: 'right' },
+            { key: 'gst5Taxable', header: '5% Tax', align: 'right' },
+            { key: 'exemptTaxable', header: 'Exempt', align: 'right' },
+            { key: 'roundOff', header: 'R.Off', align: 'right' },
+            { key: 'cgst', header: 'CGST', align: 'right' },
+            { key: 'sgst', header: 'SGST', align: 'right' },
+            { key: 'igst', header: 'IGST', align: 'right' },
+            { key: 'total', header: 'Total', align: 'right' },
+          ],
+          rows,
+          landscape: true,
+        });
+        return;
+      }
       res.json({ items: rows });
     },
   });
@@ -380,6 +526,28 @@ export function reportRoutes(): Router {
         res.send(buf);
         return;
       }
+      if (q.format === 'pdf') {
+        await sendReportPdf({
+          db: req.db!,
+          res,
+          filename: 'hsn-summary',
+          title: 'HSN Summary Report',
+          from: q.from,
+          to: q.to,
+          columns: [
+            { key: 'hsn', header: 'HSN/SAC' },
+            { key: 'gstPercent', header: 'GST %', align: 'right' },
+            { key: 'taxable', header: 'Taxable', align: 'right' },
+            { key: 'cgst', header: 'CGST', align: 'right' },
+            { key: 'sgst', header: 'SGST', align: 'right' },
+            { key: 'igst', header: 'IGST', align: 'right' },
+            { key: 'totalTax', header: 'Total Tax', align: 'right' },
+          ],
+          rows,
+          landscape: false,
+        });
+        return;
+      }
       res.json({ items: rows });
     },
   });
@@ -391,7 +559,7 @@ export function reportRoutes(): Router {
     handler: async (req, res) => {
       const q = validatedQuery<z.infer<typeof rangeQuery>>(req);
       const bills = await req.db!.bill.findMany({
-        where: { status: 'ACTIVE', ...(q.partyId ? { partyId: q.partyId } : {}), ...dateFilter(q.from, q.to) },
+        where: { status: 'ACTIVE', docType: { notIn: ['QUOTATION', 'ESTIMATE'] }, ...(q.partyId ? { partyId: q.partyId } : {}), ...dateFilter(q.from, q.to) },
         include: {
           party: { select: { name: true, gstin: true } },
           allocations: { where: { voucher: { status: 'ACTIVE' } } },
@@ -442,6 +610,35 @@ export function reportRoutes(): Router {
         return;
       }
 
+      if (q.format === 'pdf') {
+        await sendReportPdf({
+          db: req.db!,
+          res,
+          filename: 'all-reports-series',
+          title: 'All Reports (Overall Series)',
+          from: q.from,
+          to: q.to,
+          columns: [
+            { key: 'sno', header: 'SNo', align: 'center' },
+            { key: 'date', header: 'Date', align: 'center' },
+            { key: 'billNumber', header: 'Bill No' },
+            { key: 'docType', header: 'Type' },
+            { key: 'partyName', header: 'Party' },
+            { key: 'gstin', header: 'GSTIN' },
+            { key: 'taxable', header: 'Taxable', align: 'right' },
+            { key: 'cgst', header: 'CGST', align: 'right' },
+            { key: 'sgst', header: 'SGST', align: 'right' },
+            { key: 'igst', header: 'IGST', align: 'right' },
+            { key: 'roundOff', header: 'R.Off', align: 'right' },
+            { key: 'total', header: 'Total', align: 'right' },
+            { key: 'paymentStatus', header: 'Status', align: 'center' },
+          ],
+          rows,
+          landscape: true,
+        });
+        return;
+      }
+
       res.json({ items: rows });
     },
   });
@@ -452,13 +649,46 @@ export function reportRoutes(): Router {
     handler: async (req, res) => {
       const q = validatedQuery<z.infer<typeof rangeQuery>>(req);
       const [bills, vouchers] = await Promise.all([
-        req.db!.bill.findMany({ where: { status: 'ACTIVE', ...(q.partyId ? { partyId: q.partyId } : {}), ...dateFilter(q.from, q.to) }, include: { party: { select: { name: true } } }, orderBy: { date: 'asc' } }),
+        req.db!.bill.findMany({ where: { status: 'ACTIVE', docType: { notIn: ['QUOTATION', 'ESTIMATE'] }, ...(q.partyId ? { partyId: q.partyId } : {}), ...dateFilter(q.from, q.to) }, include: { party: { select: { name: true } } }, orderBy: { date: 'asc' } }),
         req.db!.voucher.findMany({ where: { status: 'ACTIVE', ...(q.partyId ? { lines: { some: { ledgerId: q.partyId } } } : {}), ...dateFilter(q.from, q.to) }, include: { lines: { include: { ledger: { select: { name: true } } } } }, orderBy: { date: 'asc' } }),
       ]);
       const items = [
         ...bills.map((b) => ({ id: b.id, date: b.date.toISOString().slice(0, 10), type: b.docType, refNo: b.billNumber, party: b.party.name, amount: b.total.toFixed(2) })),
         ...vouchers.map((v) => ({ id: v.id, date: v.date.toISOString().slice(0, 10), type: v.docType, refNo: v.voucherNumber, party: v.lines[0]?.ledger.name ?? v.narration ?? '', amount: v.totalAmount.toFixed(2) })),
       ].sort((a, b) => a.date.localeCompare(b.date));
+      if (q.format === 'xlsx') {
+        const buf = await buildWorkbook('Day Book', [
+          { header: 'Date', key: 'date', width: 12 },
+          { header: 'Type', key: 'type', width: 18 },
+          { header: 'Ref No', key: 'refNo', width: 16 },
+          { header: 'Party', key: 'party', width: 32 },
+          { header: 'Amount', key: 'amount', width: 14 },
+        ], items);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', 'attachment; filename="day-book.xlsx"');
+        res.send(buf);
+        return;
+      }
+      if (q.format === 'pdf') {
+        await sendReportPdf({
+          db: req.db!,
+          res,
+          filename: 'day-book',
+          title: 'Day Book',
+          from: q.from,
+          to: q.to,
+          columns: [
+            { key: 'date', header: 'Date', align: 'center' },
+            { key: 'type', header: 'Type' },
+            { key: 'refNo', header: 'Ref No' },
+            { key: 'party', header: 'Party' },
+            { key: 'amount', header: 'Amount', align: 'right' },
+          ],
+          rows: items,
+          landscape: false,
+        });
+        return;
+      }
       res.json({ items });
     },
   });

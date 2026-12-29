@@ -9,18 +9,23 @@ import {
   cancelBillSchema,
   financialYearFromStart,
   idParamSchema,
+  isQuotationDocType,
+  markQuotationLostSchema,
   paginationSchema,
 } from '@ubi/shared';
 import type { BillInput } from '@ubi/shared';
 import type { DocType, Prisma } from '../generated/company';
 import { mount, validatedQuery } from '../api';
-import { badRequest, notFound } from '../http';
+import { badRequest, conflict, notFound } from '../http';
+import { writeAudit } from '../services/audit';
 import { cancelBill, saveBill } from '../services/billService';
+import { buildWorkbook } from '../services/excel';
 import { getLedgerStatement, getPartyBalance } from '../services/ledgerBalance';
 import { renderBillsPdf, renderPastBillsReportHtml } from '../services/pdf';
 
 const billListQuery = paginationSchema.extend({
   docType: z.enum(ALL_BILL_DOC_TYPES).optional(),
+  docGroup: z.enum(['ALL', 'QUOTES', 'ORDERS']).optional(),
   partyId: z.string().uuid().optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -35,8 +40,9 @@ type BillRowPayload = Prisma.BillGetPayload<{
 }> & { allocations?: { amount: Prisma.Decimal }[] };
 
 function formatBillDto(b: BillRowPayload) {
+  const isQuote = isQuotationDocType(b.docType);
   const allocSum = (b.allocations ?? []).reduce((s, a) => s.plus(a.amount), new Decimal(0));
-  const rawPending = new Decimal(b.total).minus(b.received).minus(allocSum);
+  const rawPending = isQuote ? new Decimal(0) : new Decimal(b.total).minus(b.received).minus(allocSum);
   const pending = rawPending.gt(0) ? rawPending : new Decimal(0);
   const paymentStatus: 'OUTSTANDING' | 'PAID' = pending.gt(0) ? 'OUTSTANDING' : 'PAID';
   return {
@@ -72,6 +78,11 @@ function formatBillDto(b: BillRowPayload) {
     oldBalance: b.oldBalance.toFixed(2),
     status: b.status,
     cancelReason: b.cancelReason,
+    quotationStatus: b.quotationStatus,
+    validUntil: b.validUntil?.toISOString().slice(0, 10) ?? null,
+    lostReason: b.lostReason,
+    convertedBillId: b.convertedBillId,
+    convertedFromId: b.convertedFromId,
     transport: b.transport,
     version: b.version,
     lines: b.lines.map((l) => ({
@@ -348,16 +359,37 @@ export function billRoutes(): Router {
       handler: async (req, res) => {
         const q = validatedQuery<z.infer<typeof billListQuery>>(req);
         const where: Prisma.BillWhereInput = {
-          docType: q.docType ? (q.docType as DocType) : { in: [...defaultTypes] },
+          docType: q.docType
+            ? (q.docType as DocType)
+            : prefix === '/sales' && q.docGroup === 'QUOTES'
+              ? { in: ['QUOTATION', 'ESTIMATE'] as DocType[] }
+              : q.docGroup === 'ORDERS'
+                ? {
+                    in: (prefix === '/sales'
+                      ? ['SALES_ORDER', 'DELIVERY_CHALLAN']
+                      : ['PURCHASE_ORDER']) as DocType[],
+                  }
+                : { in: [...defaultTypes] },
           ...(q.partyId ? { partyId: q.partyId } : {}),
           ...(q.creditCash ? { creditCash: q.creditCash } : {}),
           ...(q.status !== 'ALL' ? { status: q.status } : {}),
+          ...(prefix === '/sales' && !q.docType && q.docGroup !== 'QUOTES' && q.docGroup !== 'ORDERS'
+            ? {
+                NOT: {
+                  docType: { in: ['SALES_ORDER', 'DELIVERY_CHALLAN'] as DocType[] },
+                  convertedBillId: { not: null },
+                },
+              }
+            : {}),
           ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(`${q.from}T00:00:00Z`) } : {}), ...(q.to ? { lte: new Date(`${q.to}T23:59:59Z`) } : {}) } } : {}),
           ...(q.q ? { OR: [{ billNumber: { contains: q.q } }, { party: { name: { contains: q.q } } }] } : {}),
         };
         const allSummaryRows = await req.db!.bill.findMany({
           where,
           select: {
+            docType: true,
+            quotationStatus: true,
+            convertedBillId: true,
             total: true,
             received: true,
             creditCash: true,
@@ -369,8 +401,23 @@ export function billRoutes(): Router {
         let totalOutstanding = new Decimal(0);
         let totalCredit = new Decimal(0);
         let totalCash = new Decimal(0);
+        let qCount = 0;
+        let qPending = 0;
+        let qConverted = 0;
+        let qLost = 0;
+        let qTotalValue = new Decimal(0);
 
         for (const r of allSummaryRows) {
+          if (isQuotationDocType(r.docType)) {
+            qCount += 1;
+            qTotalValue = qTotalValue.plus(r.total);
+            if (r.quotationStatus === 'CONVERTED') qConverted += 1;
+            else if (r.quotationStatus === 'LOST') qLost += 1;
+            else qPending += 1;
+            continue;
+          }
+          // Skip Orders/Challans already converted to an invoice to avoid double-counting
+          if (r.convertedBillId) continue;
           const allocSum = r.allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0));
           const rawPending = new Decimal(r.total).minus(r.received).minus(allocSum);
           const pending = rawPending.gt(0) ? rawPending : new Decimal(0);
@@ -387,6 +434,13 @@ export function billRoutes(): Router {
           totalOutstanding: totalOutstanding.toFixed(2),
           totalCredit: totalCredit.toFixed(2),
           totalCash: totalCash.toFixed(2),
+        };
+        const quoteSummary = {
+          count: qCount,
+          pendingCount: qPending,
+          convertedCount: qConverted,
+          lostCount: qLost,
+          totalValue: qTotalValue.toFixed(2),
         };
 
         if (q.paymentStatus === 'ALL') {
@@ -406,7 +460,7 @@ export function billRoutes(): Router {
               },
             }),
           ]);
-          res.json({ items: rows.map(formatBillDto), total, page: q.page, pageSize: q.pageSize, summary });
+          res.json({ items: rows.map(formatBillDto), total, page: q.page, pageSize: q.pageSize, summary, quoteSummary });
         } else {
           const rows = await req.db!.bill.findMany({
             where,
@@ -421,7 +475,7 @@ export function billRoutes(): Router {
           });
           const filtered = rows.map(formatBillDto).filter((x) => x.paymentStatus === q.paymentStatus);
           const start = (q.page - 1) * q.pageSize;
-          res.json({ items: filtered.slice(start, start + q.pageSize), total: filtered.length, page: q.page, pageSize: q.pageSize, summary });
+          res.json({ items: filtered.slice(start, start + q.pageSize), total: filtered.length, page: q.page, pageSize: q.pageSize, summary, quoteSummary });
         }
       },
     });
@@ -469,7 +523,7 @@ export function billRoutes(): Router {
     });
   }
 
-  // ---- Sales-specific helpers: Convert, Copy Previous, Audit, E-Way Export ----
+  // ---- Sales-specific helpers: Convert, Mark Lost, Copy Previous, Audit, E-Way Export ----
   const convertBody = z.object({ targetDocType: z.enum(['SALE_GST', 'SALE_HARDWARE', 'SALE_EXPORT', 'DELIVERY_CHALLAN']) });
   mount(r, '/sales', {
     method: 'post', path: '/:id/convert', tag: 'Sales', summary: 'Convert Quotation/Order/DC to Invoice (FR-E8)',
@@ -477,6 +531,12 @@ export function billRoutes(): Router {
     handler: async (req, res) => {
       const src = await req.db!.bill.findUnique({ where: { id: req.params.id as string }, include: { lines: true } });
       if (!src) throw notFound('Source document not found');
+      if (src.convertedBillId) {
+        throw conflict(`This ${src.docType.replaceAll('_', ' ').toLowerCase()} is already converted and cannot be converted again`);
+      }
+      if (isQuotationDocType(src.docType) && src.quotationStatus && src.quotationStatus !== 'PENDING') {
+        throw conflict(`This ${src.docType.toLowerCase()} is already ${src.quotationStatus.toLowerCase()} and cannot be converted again`);
+      }
       const { targetDocType } = req.body as z.infer<typeof convertBody>;
       const saved = await saveBill(
         req.db!,
@@ -506,6 +566,40 @@ export function billRoutes(): Router {
         { staffName: req.staffName, convertedFromId: src.id },
       );
       res.status(201).json(formatBillDto(saved));
+    },
+  });
+
+  mount(r, '/sales', {
+    method: 'post', path: '/:id/mark-lost', tag: 'Sales', summary: 'Mark pending Quotation/Estimation as Lost',
+    params: idParamSchema, body: markQuotationLostSchema,
+    handler: async (req, res) => {
+      const db = req.db!;
+      const id = req.params.id as string;
+      const { reason } = req.body as z.infer<typeof markQuotationLostSchema>;
+      const existing = await db.bill.findUnique({ where: { id } });
+      if (!existing) throw notFound('Quotation/Estimation not found');
+      if (!isQuotationDocType(existing.docType)) throw badRequest('Only Quotations and Estimations can be marked as Lost');
+      if (existing.status === 'CANCELLED') throw conflict('Cancelled document cannot be marked as Lost');
+      if (existing.quotationStatus && existing.quotationStatus !== 'PENDING') {
+        throw conflict(`This document is already ${existing.quotationStatus.toLowerCase()}`);
+      }
+      const updated = await db.$transaction(async (tx) => {
+        const u = await tx.bill.update({
+          where: { id },
+          data: { quotationStatus: 'LOST', lostReason: reason ?? null, version: existing.version + 1 },
+        });
+        await writeAudit(tx, {
+          entity: 'Bill',
+          entityId: id,
+          action: 'MARK_LOST',
+          staffName: req.staffName,
+          reason,
+          before: { quotationStatus: existing.quotationStatus },
+          after: { quotationStatus: 'LOST', lostReason: reason ?? null },
+        });
+        return u;
+      });
+      res.json({ id: updated.id, quotationStatus: updated.quotationStatus, lostReason: updated.lostReason });
     },
   });
 
@@ -613,7 +707,11 @@ export function billRoutes(): Router {
     const where: Prisma.BillWhereInput = {
       status: 'ACTIVE',
       ...(selectedFyId ? { financialYearId: selectedFyId } : {}),
-      docType: { in: docTypes as DocType[] },
+      docType: { in: (docTypes as string[]).filter((d) => !isQuotationDocType(d)) as DocType[] },
+      NOT: {
+        docType: { in: ['SALES_ORDER', 'DELIVERY_CHALLAN'] as DocType[] },
+        convertedBillId: { not: null },
+      },
       ...(q.partyId ? { partyId: q.partyId } : {}),
       ...(dateFilter ? { date: dateFilter } : {}),
       ...(q.q ? { OR: [{ billNumber: { contains: q.q } }, { party: { name: { contains: q.q } } }] } : {}),
@@ -640,7 +738,7 @@ export function billRoutes(): Router {
       const { fys, selectedFyId, where } = await buildPastBillsWhere(db, q);
 
       const allFyBills = await db.bill.findMany({
-        where: { status: 'ACTIVE' },
+        where: { status: 'ACTIVE', docType: { notIn: ['QUOTATION', 'ESTIMATE'] } },
         select: {
           financialYearId: true,
           docType: true,
@@ -813,6 +911,63 @@ export function billRoutes(): Router {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename="archive-${yearLabel.replaceAll(/\s+/g, '-')}.pdf"`);
       res.send(pdf);
+    },
+  });
+
+  mount(r, '/past-bills', {
+    method: 'post', path: '/excel', tag: 'Reports', summary: 'Export all records of the selected financial year & filters as Excel (.xlsx)',
+    body: pastBillsFilterSchema,
+    handler: async (req, res) => {
+      const db = req.db!;
+      const q = req.body as z.infer<typeof pastBillsFilterSchema>;
+      const { where, yearLabel } = await buildPastBillsWhere(db, q);
+      const rows = await db.bill.findMany({
+        where,
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+        include: {
+          party: true,
+          allocations: { where: { voucher: { status: 'ACTIVE' } } },
+        },
+      });
+
+      const excelRows = rows.map((row, idx) => {
+        const alloc = row.allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0));
+        const rawPending = new Decimal(row.total).minus(row.received).minus(alloc);
+        const pending = rawPending.gt(0) ? rawPending : new Decimal(0);
+        return {
+          sno: idx + 1,
+          billNumber: row.billNumber,
+          date: row.date.toISOString().slice(0, 10),
+          docType: row.docType.replaceAll('_', ' '),
+          creditCash: row.creditCash,
+          partyName: row.party.name,
+          total: row.total.toFixed(2),
+          received: row.received.toFixed(2),
+          pending: pending.toFixed(2),
+          status: pending.gt(0) ? 'PENDING' : 'PAID',
+        };
+      });
+
+      const buf = await buildWorkbook(
+        yearLabel.slice(0, 31),
+        [
+          { header: 'SNo', key: 'sno', width: 8 },
+          { header: 'Bill No', key: 'billNumber', width: 16 },
+          { header: 'Date', key: 'date', width: 12 },
+          { header: 'Type', key: 'docType', width: 16 },
+          { header: 'Mode', key: 'creditCash', width: 10 },
+          { header: 'Party', key: 'partyName', width: 32 },
+          { header: 'Total', key: 'total', width: 14 },
+          { header: 'Received', key: 'received', width: 14 },
+          { header: 'Pending', key: 'pending', width: 14 },
+          { header: 'Status', key: 'status', width: 12 },
+        ],
+        excelRows,
+      );
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="past-bills-${yearLabel.replaceAll(/\s+/g, '-')}.xlsx"`);
+      res.send(buf);
     },
   });
 

@@ -57,11 +57,11 @@ describe('number series allocation (critical rule 2)', () => {
     const fys = await a.financialYear.findMany({ orderBy: { startDate: 'asc' } });
     const first = fys[0]!;
     const second = fys[1]!;
-    const x = await a.$transaction((tx) => allocateNumber(tx, 'QUOTATION', first.id));
-    const y = await a.$transaction((tx) => allocateNumber(tx, 'QUOTATION', second.id));
+    const x = await a.$transaction((tx) => allocateNumber(tx, 'SALES_ORDER', first.id));
+    const y = await a.$transaction((tx) => allocateNumber(tx, 'SALES_ORDER', second.id));
     expect([x.number, y.number]).toEqual([1, 1]);
     const b = h.registry.company('BHAGAVATHI');
     const bfy = await b.financialYear.findFirstOrThrow({ where: { isCurrent: true } });
-    expect((await b.$transaction((tx) => allocateNumber(tx, 'QUOTATION', bfy.id))).number).toBe(1);
+    expect((await b.$transaction((tx) => allocateNumber(tx, 'SALES_ORDER', bfy.id))).number).toBe(1);
   });
 });

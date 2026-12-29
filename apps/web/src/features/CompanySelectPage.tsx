@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Check } from 'lucide-react';
+import { ArrowRight, Building2, Check, ShieldCheck } from 'lucide-react';
 import type { CompanyCode } from '@ubi/shared';
 import { apiFetch } from '../lib/api';
 import type { CompanySummaryDto } from '../lib/types';
@@ -289,52 +289,33 @@ export function CompanySelectPage() {
 
       {/* Centered Select Company UI */}
       <main className="relative z-10 flex h-screen w-full items-center justify-center px-4 py-6">
-        <section className="w-full max-w-[580px] flex flex-col items-center">
-          {/* #12 Magnetic Compass Tilt & #13 Molten Brass Cast Reveal SBF Monogram */}
-          <div className="sbf-stage mb-4 flex h-28 w-28 items-center justify-center">
-            <div className={`sbf-badge-core ${isLeft ? 'sbf-tilt-left' : 'sbf-tilt-right'}`}>
-              <svg viewBox="0 0 120 120" className="h-full w-full sbf-cast-clip" aria-label="SBF 3D Burnished Gold Monogram">
-                <defs>
-                  <linearGradient id="sbfBurnishedGold" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#fef3c7" />
-                    <stop offset="28%" stopColor="#e5b84b" />
-                    <stop offset="55%" stopColor="#b48120" />
-                    <stop offset="82%" stopColor="#f6e082" />
-                    <stop offset="100%" stopColor="#7c5310" />
-                  </linearGradient>
-                  <linearGradient id="sbfSheenGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
-                    <stop offset="50%" stopColor="#ffffff" stopOpacity="0.78" />
-                    <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-                  </linearGradient>
-                  <clipPath id="sbfClip">
-                    <circle cx="60" cy="60" r="54" />
-                  </clipPath>
-                </defs>
-                <circle cx="60" cy="60" r="54" fill="none" stroke="#d4af37" strokeWidth="1.4" strokeDasharray="22 5 6 5" opacity="0.88" />
-                <circle cx="60" cy="60" r="49" fill="none" stroke="#f6e082" strokeWidth="0.7" strokeDasharray="4 4" opacity="0.55" />
-                <g fill="url(#sbfBurnishedGold)" stroke="#5c3d08" strokeWidth="1.1" strokeLinejoin="round">
-                  <path d="M44,30 C28,36 22,49 27,59 C31,66 43,66 44,75 C45,84 36,90 28,84 L23,89 C34,98 51,92 50,74 C49,61 36,60 34,54 C32,48 37,40 46,36 Z" />
-                  <path fillRule="evenodd" clipRule="evenodd" d="M60,10 L69,21 L69,46 C75,47 79,52 77,58 C75,62 71,63 68,64 C75,66 79,73 77,82 C75,92 67,98 60,109 L51,98 L51,21 Z M58,27 L58,56 C64,56 68,53 68,48 C68,41 64,33 58,27 Z M58,66 L58,94 C64,90 68,84 68,78 C68,71 64,67 58,66 Z" />
-                  <path d="M77,30 C92,36 98,50 96,60 L88,58 C89,50 85,41 77,37 Z M76,30 L84,34 L84,91 L76,94 L76,30 Z M82,63 L96,63 L94,71 L82,71 Z" />
-                </g>
-                <g clipPath="url(#sbfClip)">
-                  <rect className="sbf-sheen" x="0" y="0" width="34" height="120" fill="url(#sbfSheenGrad)" />
-                </g>
-              </svg>
+        <section className="w-full max-w-[640px] flex flex-col items-center">
+          {/* Luminous SBF Emblem in Liquid Glass Crystal Halo */}
+          <div className="sbf-stage mb-5 flex h-28 w-28 items-center justify-center">
+            <div className={`sbf-badge-core relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-[#E1C07B]/50 bg-[#050a14] p-2 shadow-[0_12px_40px_rgba(225,192,123,0.3)] ${isLeft ? 'sbf-tilt-left' : 'sbf-tilt-right'}`}>
+              <span className="pointer-events-none absolute -inset-2 rounded-full border border-dashed border-[#E1C07B]/40" />
+              <img
+                src="/sbf-logo.jpg"
+                alt="SBF Emblem"
+                className="relative z-10 h-full w-full scale-105 object-contain mix-blend-lighten"
+              />
             </div>
           </div>
 
-          <h1 className="text-[26px] sm:text-[28px] font-bold text-white tracking-tight text-center leading-tight drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
-            Select Company
+          <div className="liquid-glass-card mb-2 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#F6E082]">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Isolated Dual-Company Portal
+          </div>
+          <h1 className="text-[28px] sm:text-[32px] font-extrabold text-white tracking-tight text-center leading-tight drop-shadow-[0_2px_14px_rgba(0,0,0,0.75)]">
+            Select Your Workspace
           </h1>
-          <p className="text-[13px] text-slate-300 text-center mt-1.5 mb-6 max-w-[460px] drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
-            Each company has its own ledgers, items, stock, and bill series (BR-02).
+          <p className="text-[13px] text-slate-100/90 text-center mt-1.5 mb-7 max-w-[460px] drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
+            Choose a company to open its dedicated ledgers, inventory, and gap-free billing series.
           </p>
 
-          {err && <div className="mb-3 rounded-lg bg-danger/90 px-3 py-1.5 text-xs text-white">{err}</div>}
+          {err && <div className="mb-4 rounded-xl border border-rose-400/40 bg-rose-950/75 px-4 py-2 text-xs text-rose-100 backdrop-blur-md">{err}</div>}
 
-          {/* Two Company Cards + #17 Spring-Physics Selection Glide */}
+          {/* Two Apple Liquid Glass Company Cards + #17 Spring-Physics Selection Glide */}
           <div className="relative w-full grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div ref={glideRef} className={`spring-glide-frame ${!isLeft ? 'spring-glide-right' : ''}`} />
 
@@ -345,22 +326,38 @@ export function CompanySelectPage() {
               onDoubleClick={() => enter('ANGALAMMAN')}
               onMouseEnter={() => setHovered('ANGALAMMAN')}
               onMouseLeave={() => setHovered(null)}
-              className="relative z-10 w-full text-left bg-white/[0.96] rounded-[12px] p-5 border border-[#e2e8f0] shadow-[0_12px_30px_rgba(0,0,0,0.38)] cursor-pointer focus:outline-none"
+              style={{
+                background: 'rgba(18, 22, 32, 0.32)',
+                backdropFilter: 'blur(10px)',
+                WebkitBackdropFilter: 'blur(10px)',
+                borderColor: 'rgba(255, 255, 255, 0.28)',
+              }}
+              className={`relative z-10 w-full text-left rounded-[22px] border p-5 transition-all duration-300 cursor-pointer focus:outline-none shadow-[0_20px_44px_rgba(0,0,0,0.34)] ${
+                isLeft ? 'ring-1 ring-[#F6E082]/40' : 'hover:brightness-110'
+              }`}
             >
               <div className="flex items-start justify-between mb-4">
-                <div className="w-10 h-10 rounded-lg bg-[#2563eb] text-white flex items-center justify-center shadow-sm">
-                  <Building2 className="w-5 h-5" />
+                <div className="liquid-glass-icon w-12 h-12 rounded-[16px] bg-gradient-to-br from-[#8B5CF6]/75 via-[#6D28D9]/55 to-[#3B0764]/65 text-white flex items-center justify-center">
+                  <Building2 className="relative z-10 w-5 h-5 drop-shadow" />
                 </div>
                 {isLeft && (
-                  <span key={`chk-l-${stampKey}`} className="ink-stamped w-6 h-6 rounded-full border-2 border-[#f59e0b] text-[#f59e0b] flex items-center justify-center">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  <span key={`chk-l-${stampKey}`} className="ink-stamped inline-flex items-center gap-1 rounded-full border border-[#F6E082]/75 bg-[#E1C07B]/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#F6E082] backdrop-blur-md">
+                    <Check className="w-3 h-3 stroke-[3]" /> Active
                   </span>
                 )}
               </div>
-              <h2 className="text-[15px] font-bold text-[#0f172a] leading-snug">
+              <h2
+                style={{ textShadow: '0 2px 6px rgba(0, 0, 0, 0.85)' }}
+                className="text-[16px] font-bold text-white leading-snug"
+              >
                 {angalamman?.name ?? 'Sri Angalamman Fittings'}
               </h2>
-              
+              <p
+                style={{ textShadow: '0 2px 6px rgba(0, 0, 0, 0.85)' }}
+                className="mt-1 text-xs text-purple-100/90"
+              >
+                Two-Wheeler Spares &amp; Manufacturing
+              </p>
             </button>
 
             <button
@@ -370,22 +367,38 @@ export function CompanySelectPage() {
               onDoubleClick={() => enter('BHAGAVATHI')}
               onMouseEnter={() => setHovered('BHAGAVATHI')}
               onMouseLeave={() => setHovered(null)}
-              className="relative z-10 w-full text-left bg-white/[0.96] rounded-[12px] p-5 border border-[#e2e8f0] shadow-[0_12px_30px_rgba(0,0,0,0.38)] cursor-pointer focus:outline-none"
+              style={{
+                background: 'rgba(18, 22, 32, 0.32)',
+                backdropFilter: 'blur(10px)',
+                WebkitBackdropFilter: 'blur(10px)',
+                borderColor: 'rgba(255, 255, 255, 0.28)',
+              }}
+              className={`relative z-10 w-full text-left rounded-[22px] border p-5 transition-all duration-300 cursor-pointer focus:outline-none shadow-[0_20px_44px_rgba(0,0,0,0.34)] ${
+                !isLeft ? 'ring-1 ring-[#F6E082]/40' : 'hover:brightness-110'
+              }`}
             >
               <div className="flex items-start justify-between mb-4">
-                <div className="w-10 h-10 rounded-lg bg-[#0d9488] text-white flex items-center justify-center shadow-sm">
-                  <Building2 className="w-5 h-5" />
+                <div className="liquid-glass-icon w-12 h-12 rounded-[16px] bg-gradient-to-br from-[#34D399]/75 via-[#059669]/55 to-[#064E3B]/65 text-white flex items-center justify-center">
+                  <Building2 className="relative z-10 w-5 h-5 drop-shadow" />
                 </div>
                 {!isLeft && (
-                  <span key={`chk-r-${stampKey}`} className="ink-stamped w-6 h-6 rounded-full border-2 border-[#0d9488] text-[#0d9488] flex items-center justify-center">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  <span key={`chk-r-${stampKey}`} className="ink-stamped inline-flex items-center gap-1 rounded-full border border-[#F6E082]/75 bg-[#E1C07B]/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#F6E082] backdrop-blur-md">
+                    <Check className="w-3 h-3 stroke-[3]" /> Active
                   </span>
                 )}
               </div>
-              <h2 className="text-[15px] font-bold text-[#0f172a] leading-snug">
+              <h2
+                style={{ textShadow: '0 2px 6px rgba(0, 0, 0, 0.85)' }}
+                className="text-[16px] font-bold text-white leading-snug"
+              >
                 {bhagavathi?.name ?? 'Sri Bhagavathi Fittings'}
               </h2>
-             
+              <p
+                style={{ textShadow: '0 2px 6px rgba(0, 0, 0, 0.85)' }}
+                className="mt-1 text-xs text-emerald-100/90"
+              >
+                Hardware &amp; Welding Fittings
+              </p>
             </button>
           </div>
 
@@ -393,9 +406,10 @@ export function CompanySelectPage() {
             type="button"
             disabled={busy}
             onClick={() => enter(selected)}
-            className="mt-6 min-w-[180px] px-8 py-2.5 rounded-[8px] bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[14px] font-semibold shadow-[0_8px_24px_rgba(37,99,235,0.45)] cursor-pointer focus:outline-none transition disabled:opacity-60"
+            className="liquid-glass-btn mt-7 inline-flex min-w-[232px] items-center justify-center gap-2 rounded-2xl px-8 py-3.5 text-[14px] font-semibold text-white cursor-pointer focus:outline-none transition duration-200 active:scale-[0.98] disabled:opacity-60"
           >
-            {busy ? 'Opening…' : 'Login / Enter'}
+            <span>{busy ? 'Opening…' : 'Enter Workspace'}</span>
+            {!busy && <ArrowRight className="h-4 w-4 text-[#F6E082]" />}
           </button>
         </section>
       </main>

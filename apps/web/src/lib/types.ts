@@ -34,7 +34,7 @@ export interface CompanyProfileDto {
 export interface LedgerDto {
   id: string;
   name: string;
-  category: 'BUYER' | 'SELLER';
+  category: 'BUYER' | 'SELLER' | 'BOTH';
   region: Region;
   addressLine1: string;
   city?: string;

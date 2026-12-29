@@ -1,3 +1,4 @@
+import { networkInterfaces } from 'node:os';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
@@ -66,6 +67,23 @@ export function authRoutes({ env, registry, auth, sessions }: Deps): Router {
     handler: async (req, res) => {
       const s = req.session!;
       res.json({ email: s.email, selectedCompany: s.selectedCompany, idleMinutes: await sessions.idleMinutes() });
+    },
+  });
+
+  mount(r, '/auth', {
+    method: 'get', path: '/mobile-link', tag: 'Auth', summary: 'LAN mobile URLs for sharing with phones on Wi-Fi',
+    handler: async (_req, res) => {
+      const proto = env.COOKIE_SECURE ? 'https' : 'http';
+      const nets = networkInterfaces();
+      const urls: string[] = [];
+      for (const ifaces of Object.values(nets)) {
+        for (const info of ifaces ?? []) {
+          if (info.family === 'IPv4' && !info.internal && !info.address.startsWith('169.254.')) {
+            urls.push(`${proto}://${info.address}:${env.PORT}/mobile`);
+          }
+        }
+      }
+      res.json({ port: env.PORT, urls });
     },
   });
 

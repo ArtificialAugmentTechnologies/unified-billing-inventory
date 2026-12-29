@@ -1,3 +1,5 @@
+import { notifyDataChanged } from './sync';
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -78,6 +80,21 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       payload.error?.message ?? `Request failed (${res.status})`,
       payload.error?.details,
     );
+  }
+
+  const method = (init.method ?? 'GET').toUpperCase();
+  const isMutation = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+  const isReadOnlyPost =
+    path.startsWith('/print/preview') ||
+    path.startsWith('/print/pdf') ||
+    path.startsWith('/past-bills/pdf') ||
+    path.startsWith('/past-bills/excel');
+  if (isMutation && !isReadOnlyPost) {
+    if (path.startsWith('/auth/') || path.startsWith('/companies/')) {
+      notifyDataChanged('session');
+    } else {
+      notifyDataChanged('data');
+    }
   }
 
   const ct = res.headers.get('content-type') ?? '';

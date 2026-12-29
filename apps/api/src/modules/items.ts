@@ -57,7 +57,7 @@ export async function saveItem(db: CompanyDb, input: ItemInput, opts: { id?: str
   if (!(await db.unit.findUnique({ where: { id: input.unitId } }))) throw badRequest('Unknown unit');
   if (input.groupId && !(await db.itemGroup.findUnique({ where: { id: input.groupId } }))) throw badRequest('Unknown group');
   const dup = await db.item.findFirst({ where: { code: input.code, ...(opts.id ? { id: { not: opts.id } } : {}) } });
-  if (dup) throw conflict(`Item code ${input.code} already exists`);
+  if (dup) throw conflict(`Product code ${input.code} already exists`);
 
   const { openingStock, ...rest } = input;
   const data = { ...rest, printName: rest.printName ?? null, groupId: rest.groupId ?? null, packing: rest.packing ?? null };
@@ -66,7 +66,7 @@ export async function saveItem(db: CompanyDb, input: ItemInput, opts: { id?: str
     let before: ItemRow | null = null;
     if (opts.id) {
       before = await tx.item.findUnique({ where: { id: opts.id }, include: { unit: true, group: true } });
-      if (!before) throw notFound('Item not found');
+      if (!before) throw notFound('Product not found');
     }
     const row = opts.id ? await tx.item.update({ where: { id: opts.id }, data }) : await tx.item.create({ data });
 
@@ -106,8 +106,8 @@ const listQuery = paginationSchema.extend({
 });
 
 const COLS = [
-  { header: 'Code', key: 'code' }, { header: 'Name', key: 'name', width: 36 }, { header: 'Print Name', key: 'pn', width: 30 },
-  { header: 'Type', key: 'type' }, { header: 'Unit', key: 'unit' }, { header: 'Group', key: 'group' },
+  { header: 'Product Code', key: 'code' }, { header: 'Product Name', key: 'name', width: 36 }, { header: 'Print Name', key: 'pn', width: 30 },
+  { header: 'Product Type', key: 'type' }, { header: 'Unit', key: 'unit' }, { header: 'Group', key: 'group' },
   { header: 'HSN', key: 'hsn' }, { header: 'GST %', key: 'gst' }, { header: 'Purchase Rate', key: 'pr' },
   { header: 'Cost Rate', key: 'cr' }, { header: 'Sale Rate', key: 'sr' }, { header: 'MRP', key: 'mrp' },
   { header: 'Min Stock', key: 'min' }, { header: 'Packing', key: 'pack' }, { header: 'Opening Stock', key: 'os' },
@@ -126,10 +126,10 @@ async function rowToInput(db: CompanyDb, r: SheetRow): Promise<unknown> {
   if (!group && groupName) group = await db.itemGroup.create({ data: { name: groupName } });
   const gst = pick(r, 'GST %', 'GST', 'Tax');
   return {
-    code: pick(r, 'Code', 'Item Code'),
-    name: pick(r, 'Name', 'Item Name'),
+    code: pick(r, 'Product Code', 'Code', 'Item Code'),
+    name: pick(r, 'Product Name', 'Name', 'Item Name'),
     printName: pick(r, 'Print Name'),
-    itemType: typeMap[pick(r, 'Type', 'Item Type').toUpperCase()] ?? 'FINISHED',
+    itemType: typeMap[pick(r, 'Product Type', 'Type', 'Item Type').toUpperCase()] ?? 'FINISHED',
     unitId: unit?.id ?? '',
     groupId: group?.id,
     hsn: pick(r, 'HSN', 'HSN/SAC'),
@@ -212,13 +212,13 @@ export function itemRoutes(): Router {
       const fy = await currentFinancialYear(db);
       const rows = await db.item.findMany({ orderBy: { code: 'asc' }, include: { unit: true, group: true } });
       const open = await openingMap(db, fy.id, rows.map((x) => x.id));
-      const buf = await buildWorkbook('Items', COLS, rows.map((i) => {
+      const buf = await buildWorkbook('Products', COLS, rows.map((i) => {
         const d = toDto(i, open.get(i.id));
         return { code: d.code, name: d.name, pn: d.printName ?? '', type: d.itemType, unit: d.unit, group: d.group ?? '', hsn: d.hsn,
           gst: d.gstPercent, pr: d.purchaseRate, cr: d.costRate, sr: d.saleRate, mrp: d.mrp, min: d.minStock, pack: d.packing ?? '', os: d.openingStock };
       }));
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', 'attachment; filename="items.xlsx"');
+      res.setHeader('Content-Disposition', 'attachment; filename="products.xlsx"');
       res.send(buf);
     },
   });
@@ -281,7 +281,7 @@ export function itemRoutes(): Router {
     handler: async (req, res) => {
       const db = req.db!;
       const row = await db.item.findUnique({ where: { id: req.params.id as string }, include: { unit: true, group: true } });
-      if (!row) throw notFound('Item not found');
+      if (!row) throw notFound('Product not found');
       const fy = await currentFinancialYear(db);
       res.json(toDto(row, (await openingMap(db, fy.id, [row.id])).get(row.id)));
     },
@@ -301,7 +301,7 @@ export function itemRoutes(): Router {
         const db = req.db!;
         const id = req.params.id as string;
         const row = await db.item.findUnique({ where: { id } });
-        if (!row) throw notFound('Item not found');
+        if (!row) throw notFound('Product not found');
         await db.$transaction(async (tx) => {
           await tx.item.update({ where: { id }, data: { isActive: active } });
           await writeAudit(tx, { entity: 'Item', entityId: id, action: action.toUpperCase(), staffName: req.staffName,
@@ -318,9 +318,9 @@ export function itemRoutes(): Router {
       const db = req.db!;
       const id = req.params.id as string;
       const row = await db.item.findUnique({ where: { id } });
-      if (!row) throw notFound('Item not found');
+      if (!row) throw notFound('Product not found');
       const nonOpening = await db.stockMovement.count({ where: { itemId: id, sourceType: { not: 'OPENING' } } });
-      if (row.hasTransactions || nonOpening > 0) throw conflict('Item has transactions. Deactivate it instead.');
+      if (row.hasTransactions || nonOpening > 0) throw conflict('Product has transactions. Deactivate it instead.');
       await db.$transaction(async (tx) => {
         await tx.stockMovement.deleteMany({ where: { itemId: id, sourceType: 'OPENING' } });
         await tx.item.delete({ where: { id } });

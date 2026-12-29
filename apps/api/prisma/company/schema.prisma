@@ -26,6 +26,7 @@ enum TaxMode {
 enum PartyCategory {
   BUYER
   SELLER
+  BOTH
 }
 
 enum DrCr {
@@ -37,6 +38,12 @@ enum ItemType {
   FINISHED
   RAW
   TRADING
+}
+
+enum QuotationStatus {
+  PENDING
+  CONVERTED
+  LOST
 }
 
 enum DocType {
@@ -355,6 +362,10 @@ model Bill {
   oldBalance       Decimal        @default(0) @db.Decimal(14, 2)
   status           BillStatus     @default(ACTIVE)
   cancelReason     String?        @db.Text
+  quotationStatus  QuotationStatus?
+  validUntil       DateTime?      @db.Date
+  lostReason       String?        @db.Text
+  convertedBillId  String?        @db.VarChar(36)
   transport        Json?
   convertedFromId  String?        @db.VarChar(36)
   version          Int            @default(1)

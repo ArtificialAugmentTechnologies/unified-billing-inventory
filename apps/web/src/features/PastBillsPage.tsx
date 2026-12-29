@@ -2,11 +2,11 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { financialYearFromStart, formatDate, formatINR, PURCHASE_DOC_TYPES } from '@ubi/shared';
-import { Archive, Printer } from 'lucide-react';
+import { Archive, Download, Printer } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { getCachedLedgers, syncLedgersCache } from '../lib/cache';
+import { getCachedLedgers, subscribeSnapshotRefresh, syncLedgersCache } from '../lib/cache';
 import type { LedgerDto, MeDto } from '../lib/types';
-import { Badge, Button, Input, Select } from '../components/ui';
+import { Badge, Button, Input, PartySearchSelect, Select, ShortcutBadge } from '../components/ui';
 
 interface FySummary {
   id: string;
@@ -54,7 +54,11 @@ export function PastBillsPage() {
     if (!company) return;
     void getCachedLedgers(company).then((l) => { if (l.length) setLedgers(l); });
     void syncLedgersCache(company).then(setLedgers).catch(() => null);
-  }, [company]);
+    return subscribeSnapshotRefresh(() => {
+      void syncLedgersCache(company).then(setLedgers).catch(() => null);
+      void qc.invalidateQueries({ queryKey: ['past-bills'] });
+    });
+  }, [company, qc]);
 
   React.useEffect(() => {
     setPage(1);
@@ -78,6 +82,8 @@ export function PastBillsPage() {
         summary: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
       }>(`/past-bills?${p}`);
     },
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
 
   const years = query.data?.years ?? [];
@@ -99,6 +105,37 @@ export function PastBillsPage() {
   }).filter((y) => !existingLabels.has(y.label));
 
   const [printingYear, setPrintingYear] = React.useState(false);
+  const [exportingExcel, setExportingExcel] = React.useState(false);
+
+  async function exportYearExcel() {
+    setExportingExcel(true);
+    try {
+      const body: Record<string, unknown> = { category };
+      if (financialYearId.startsWith('YEAR:')) body.year = Number(financialYearId.slice(5));
+      else if (financialYearId) body.financialYearId = financialYearId;
+      if (partyId) body.partyId = partyId;
+      if (from) body.from = from;
+      if (to) body.to = to;
+      if (q.trim()) body.q = q.trim();
+
+      const res = await fetch('/api/v1/past-bills/excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`Export failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `past-bills-${financialYearId || 'archive'}.xlsx`.replaceAll(':', '-');
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingExcel(false);
+    }
+  }
 
   async function printYearRecords() {
     setPrintingYear(true);
@@ -136,12 +173,15 @@ export function PastBillsPage() {
   }
 
   return (
-    <div className="flex h-[calc(100dvh-90px)] flex-col gap-3 overflow-hidden">
+    <div className="flex h-[calc(100dvh-74px)] flex-col gap-3 overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="flex items-center gap-2 text-xl font-bold text-ink">
-            <Archive className="h-5 w-5 text-primary" /> Past Bills &amp; Financial Year Archive
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="flex items-center gap-2 text-xl font-bold text-ink">
+              <Archive className="h-5 w-5 text-primary" /> Past Bills &amp; Financial Year Archive
+            </h1>
+            <ShortcutBadge keys="Alt + 9" />
+          </div>
           <p className="text-xs text-muted">
             Long-term archive of sales, purchases, ledgers, and outstanding totals across every financial year
           </p>
@@ -177,6 +217,14 @@ export function PastBillsPage() {
             onClick={() => void printYearRecords()}
           >
             <Printer className="h-3.5 w-3.5" /> {printingYear ? 'Generating…' : 'Print Year Records'}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={exportingExcel}
+            onClick={() => void exportYearExcel()}
+          >
+            <Download className="h-3.5 w-3.5" /> {exportingExcel ? 'Exporting…' : 'Export Excel'}
           </Button>
         </div>
       </div>
@@ -237,12 +285,13 @@ export function PastBillsPage() {
             <option value="SALES">Sales Only</option>
             <option value="PURCHASES">Purchases Only</option>
           </Select>
-          <Select label="Party" value={partyId} onChange={(e) => setPartyId(e.target.value)}>
-            <option value="">All Parties</option>
-            {ledgers.map((l) => (
-              <option key={l.id} value={l.id}>{l.name}</option>
-            ))}
-          </Select>
+          <PartySearchSelect
+            label="Party"
+            value={partyId}
+            onChange={(id) => setPartyId(id)}
+            options={ledgers}
+            allLabel="All Parties"
+          />
           <Input label="From Date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           <Input label="To Date" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
           {(from || to || partyId || q) && (
@@ -270,9 +319,9 @@ export function PastBillsPage() {
                 <th className="px-3 py-2">Type</th>
                 <th className="px-3 py-2">Mode</th>
                 <th className="px-3 py-2">Party</th>
-                <th className="px-3 py-2 text-right">Total</th>
-                <th className="px-3 py-2 text-center">Payment</th>
-                <th className="px-3 py-2 text-right">Actions</th>
+                <th className="px-3 py-2 text-left">Total</th>
+                <th className="px-3 py-2 text-left">Payment</th>
+                <th className="px-3 py-2 text-left">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -291,15 +340,17 @@ export function PastBillsPage() {
                       <Badge tone={b.creditCash === 'CASH' ? 'success' : 'info'}>{b.creditCash}</Badge>
                     </td>
                     <td className="px-3 py-2 font-medium">{b.partyName}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(b.total)}</td>
-                    <td className="px-3 py-2 text-center">
+                    <td className="px-3 py-2 text-left tabular-nums font-semibold">₹ {formatINR(b.total)}</td>
+                    <td className="px-3 py-2 text-left">
                       {b.paymentStatus === 'OUTSTANDING' ? (
-                        <Badge tone="warning">Pending ₹{formatINR(b.pendingAmount ?? b.total)}</Badge>
+                        <span className="font-bold text-danger tabular-nums text-xs">
+                          Pending ₹{formatINR(b.pendingAmount ?? b.total)}
+                        </span>
                       ) : (
-                        <Badge tone="success">Paid</Badge>
+                        <span className="font-bold text-emerald-700 text-xs">Paid</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                    <td className="px-3 py-2 text-left" onClick={(e) => e.stopPropagation()}>
                       <Button size="sm" variant="secondary" onClick={() => void printBill(b.id)}>
                         <Printer className="h-3.5 w-3.5" /> Print
                       </Button>
@@ -322,26 +373,44 @@ export function PastBillsPage() {
           <div className="flex shrink-0 items-center justify-between border-t border-border bg-surface px-4 py-1.5 text-xs text-muted">
             <span>Page {page} of {totalPages} ({total} bills)</span>
             <div className="flex gap-1.5">
-              <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</Button>
-              <Button size="sm" variant="secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label="Previous page"
+                title="Previous page"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                &lt;
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label="Next page"
+                title="Next page"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                &gt;
+              </Button>
             </div>
           </div>
         )}
 
         <div className="grid shrink-0 grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          <div className="px-4 py-2.5">
+          <div className="px-4 py-2">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net</div>
             <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(sum?.totalNet ?? '0.00')}</div>
           </div>
-          <div className="px-4 py-2.5">
+          <div className="px-4 py-2">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
             <div className="mt-0.5 text-lg font-extrabold tabular-nums text-danger">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
           </div>
-          <div className="px-4 py-2.5">
+          <div className="px-4 py-2">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
             <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(sum?.totalCredit ?? '0.00')}</div>
           </div>
-          <div className="px-4 py-2.5">
+          <div className="px-4 py-2">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Cash</div>
             <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(sum?.totalCash ?? '0.00')}</div>
           </div>

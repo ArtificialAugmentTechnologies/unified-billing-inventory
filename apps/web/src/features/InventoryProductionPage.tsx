@@ -4,9 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Decimal, formatDate, formatINR } from '@ubi/shared';
 import { Plus } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { getCachedItems } from '../lib/cache';
+import { getCachedItems, subscribeSnapshotRefresh, syncItemsCache } from '../lib/cache';
 import type { ItemDto, MeDto } from '../lib/types';
-import { Badge, Button, Card, Input, Modal, Select } from '../components/ui';
+import { Badge, Button, Card, Input, Modal, Select, ShortcutBadge } from '../components/ui';
 
 interface StockRow {
   id: string;
@@ -36,10 +36,25 @@ export function InventoryPage() {
   const [editTarget, setEditTarget] = React.useState<StockRow | null>(null);
   const [newStockQty, setNewStockQty] = React.useState('');
   const [editReason, setEditReason] = React.useState('Physical stock count update');
+  const [inlineAdjOpen, setInlineAdjOpen] = React.useState(false);
+  const [inlineAdjMode, setInlineAdjMode] = React.useState<'ADD' | 'DEDUCT'>('ADD');
+  const [inlineAdjQty, setInlineAdjQty] = React.useState('');
+  const [inlineAdjNote, setInlineAdjNote] = React.useState('New stock added');
+  const [inlineAdjErr, setInlineAdjErr] = React.useState<string | null>(null);
+  const [inlineAdjSaving, setInlineAdjSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    return subscribeSnapshotRefresh(() => {
+      void qc.invalidateQueries({ queryKey: ['stock-summary'] });
+      void qc.invalidateQueries({ queryKey: ['item-stock-ledger'] });
+    });
+  }, [qc]);
 
   const stockQ = useQuery({
     queryKey: ['stock-summary', q, lowOnly],
     queryFn: () => apiFetch<{ items: StockRow[] }>(`/stock/summary?lowOnly=${lowOnly}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
 
   const itemLedgerQ = useQuery({
@@ -52,6 +67,39 @@ export function InventoryPage() {
       }>(`/stock/items/${ledgerItemId}/ledger`),
     enabled: !!ledgerItemId,
   });
+
+  async function submitInlineAdj(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ledgerItemId) return;
+    setInlineAdjErr(null);
+    const absNum = Math.abs(Math.round(Number(inlineAdjQty.trim())));
+    if (!absNum || Number.isNaN(absNum)) {
+      setInlineAdjErr('Enter a valid whole number quantity');
+      return;
+    }
+    setInlineAdjSaving(true);
+    try {
+      const signed = inlineAdjMode === 'DEDUCT' ? `-${absNum}` : `${absNum}`;
+      await apiFetch('/stock/adjustments', {
+        method: 'POST',
+        body: JSON.stringify({
+          itemId: ledgerItemId,
+          date: new Date().toISOString().slice(0, 10),
+          qty: signed,
+          note: inlineAdjNote.trim() || (inlineAdjMode === 'ADD' ? 'New stock added' : 'Stock deducted'),
+        }),
+      });
+      setInlineAdjQty('');
+      setInlineAdjOpen(false);
+      await qc.invalidateQueries({ queryKey: ['item-stock-ledger', ledgerItemId] });
+      await qc.invalidateQueries({ queryKey: ['stock-summary'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+    } catch (ex) {
+      setInlineAdjErr(ex instanceof Error ? ex.message : 'Failed to save stock');
+    } finally {
+      setInlineAdjSaving(false);
+    }
+  }
 
   async function submitEditStock(e: React.FormEvent) {
     e.preventDefault();
@@ -110,7 +158,10 @@ export function InventoryPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-ink">Inventory &amp; Stock Ledger</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-ink">Inventory &amp; Stock Ledger</h1>
+            <ShortcutBadge keys="Alt + 3" />
+          </div>
           <p className="text-xs text-muted">Movement-based stock — reconciles across sales, purchases, adjustments &amp; production</p>
         </div>
         <div className="flex gap-2">
@@ -141,7 +192,7 @@ export function InventoryPage() {
       <Card>
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-56">
-            <Input label="Search Item" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or name…" />
+            <Input label="Search Product" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or name…" />
           </div>
           <label className="flex items-center gap-2 pb-2 text-xs font-medium">
             <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} /> Low Stock Only
@@ -152,31 +203,36 @@ export function InventoryPage() {
           <thead>
             <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
               <th className="px-3 py-2">Code</th>
-              <th className="px-3 py-2">Item</th>
+              <th className="px-3 py-2">Product</th>
               <th className="px-3 py-2">Type</th>
-              <th className="px-3 py-2 text-right">Stock</th>
-              <th className="px-3 py-2 text-right">Min</th>
-              <th className="px-3 py-2 text-right">Value</th>
-              <th className="px-3 py-2 text-right">Actions</th>
+              <th className="px-3 py-2 text-left">Stock</th>
+              <th className="px-3 py-2 text-left">Min</th>
+              <th className="px-3 py-2 text-left">Value</th>
+              <th className="px-3 py-2 text-left">Actions</th>
             </tr>
           </thead>
           <tbody>
             {(stockQ.data?.items ?? []).map((r) => (
               <tr
                 key={r.id}
-                onClick={() => setLedgerItemId(r.id)}
+                onClick={() => {
+                  setInlineAdjOpen(false);
+                  setInlineAdjQty('');
+                  setInlineAdjErr(null);
+                  setLedgerItemId(r.id);
+                }}
                 className="cursor-pointer border-b border-border hover:bg-zebra"
               >
                 <td className="px-3 py-2 font-mono text-xs font-semibold">{r.code}</td>
                 <td className="px-3 py-2 font-medium">{r.name}</td>
                 <td className="px-3 py-2"><Badge>{r.itemType}</Badge></td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold">
+                <td className="px-3 py-2 text-left tabular-nums font-semibold">
                   <span className={r.isLow ? 'text-danger' : 'text-ink'}>{Math.round(Number(r.qty))} {r.unit}</span>
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums text-xs text-muted">{Math.round(Number(r.minStock))}</td>
-                <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(r.value)}</td>
-                <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                  <div className="flex justify-end gap-1.5">
+                <td className="px-3 py-2 text-left tabular-nums text-xs text-muted">{Math.round(Number(r.minStock))}</td>
+                <td className="px-3 py-2 text-left tabular-nums">₹ {formatINR(r.value)}</td>
+                <td className="px-3 py-2 text-left" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex justify-start gap-1.5">
                     <Button
                       size="sm"
                       variant="secondary"
@@ -188,7 +244,18 @@ export function InventoryPage() {
                     >
                       Edit Stock
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setLedgerItemId(r.id)}>View Ledger</Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setInlineAdjOpen(false);
+                        setInlineAdjQty('');
+                        setInlineAdjErr(null);
+                        setLedgerItemId(r.id);
+                      }}
+                    >
+                      View Ledger
+                    </Button>
                   </div>
                 </td>
               </tr>
@@ -200,19 +267,72 @@ export function InventoryPage() {
       <Modal open={!!ledgerItemId} wide title={`Product Stock Details: ${itemLedgerQ.data?.item.name ?? ''}`} onClose={() => setLedgerItemId(null)}>
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zebra px-3 py-2 text-xs">
-            <span>Code: <b className="font-mono">{itemLedgerQ.data?.item.code}</b></span>
-            <span>Unit: <b>{itemLedgerQ.data?.item.unit}</b></span>
-            <span>Remaining Stock: <b className="text-sm text-primary tabular-nums">{Math.round(Number(itemLedgerQ.data?.currentStock ?? 0))} {itemLedgerQ.data?.item.unit}</b></span>
+            <div className="flex flex-wrap items-center gap-4">
+              <span>Code: <b className="font-mono">{itemLedgerQ.data?.item.code}</b></span>
+              <span>Unit: <b>{itemLedgerQ.data?.item.unit}</b></span>
+              <span>Remaining Stock: <b className="text-sm text-primary tabular-nums">{Math.round(Number(itemLedgerQ.data?.currentStock ?? 0))} {itemLedgerQ.data?.item.unit}</b></span>
+            </div>
+            <Button
+              size="sm"
+              variant={inlineAdjOpen ? 'secondary' : 'primary'}
+              onClick={() => {
+                setInlineAdjErr(null);
+                setInlineAdjMode('ADD');
+                setInlineAdjNote('New stock added');
+                setInlineAdjOpen((o) => !o);
+              }}
+            >
+              {inlineAdjOpen ? 'Hide Stock Form' : '+ Add / Adjust Stock'}
+            </Button>
           </div>
+          {inlineAdjOpen && (
+            <form onSubmit={submitInlineAdj} className="space-y-2 rounded-lg border border-border bg-zebra/50 p-3">
+              {inlineAdjErr && <div className="rounded bg-danger/10 px-2.5 py-1.5 text-xs text-danger">{inlineAdjErr}</div>}
+              <div className="grid gap-2 sm:grid-cols-4 items-end">
+                <Select
+                  label="Action"
+                  value={inlineAdjMode}
+                  onChange={(e) => {
+                    const next = e.target.value as 'ADD' | 'DEDUCT';
+                    setInlineAdjMode(next);
+                    setInlineAdjNote(next === 'ADD' ? 'New stock added' : 'Stock deducted');
+                  }}
+                >
+                  <option value="ADD">Add Stock (+)</option>
+                  <option value="DEDUCT">Deduct Stock (-)</option>
+                </Select>
+                <Input
+                  label={`Qty (${itemLedgerQ.data?.item.unit ?? ''})`}
+                  type="number"
+                  step="1"
+                  min="1"
+                  inputMode="numeric"
+                  value={inlineAdjQty}
+                  onChange={(e) => setInlineAdjQty(e.target.value.replace(/\D/g, ''))}
+                  required
+                  placeholder="e.g. 50"
+                />
+                <Input
+                  label="Reason / Note"
+                  value={inlineAdjNote}
+                  onChange={(e) => setInlineAdjNote(e.target.value)}
+                  required
+                />
+                <Button type="submit" disabled={inlineAdjSaving}>
+                  {inlineAdjSaving ? 'Saving…' : inlineAdjMode === 'ADD' ? 'Add Stock' : 'Save Adjustment'}
+                </Button>
+              </div>
+            </form>
+          )}
           <div className="max-h-[60vh] overflow-y-auto rounded border border-border">
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-zebra text-left">
                 <tr className="border-b border-border">
                   <th className="px-2 py-1.5">Date</th>
                   <th className="px-2 py-1.5">How Received / Issued</th>
-                  <th className="px-2 py-1.5 text-right">In / Out Qty</th>
-                  <th className="px-2 py-1.5 text-right">Rate</th>
-                  <th className="px-2 py-1.5 text-right">Remaining</th>
+                  <th className="px-2 py-1.5 text-left">In / Out Qty</th>
+                  <th className="px-2 py-1.5 text-left">Rate</th>
+                  <th className="px-2 py-1.5 text-left">Remaining</th>
                   <th className="px-2 py-1.5">Details / Bill</th>
                 </tr>
               </thead>
@@ -221,11 +341,11 @@ export function InventoryPage() {
                   <tr key={m.id} className="border-b border-border">
                     <td className="px-2 py-1.5 tabular-nums">{formatDate(m.date)}</td>
                     <td className="px-2 py-1.5"><Badge>{m.sourceType.replaceAll('_', ' ')}</Badge></td>
-                    <td className={`px-2 py-1.5 text-right tabular-nums font-semibold ${Number(m.qty) < 0 ? 'text-danger' : 'text-success'}`}>
+                    <td className={`px-2 py-1.5 text-left tabular-nums font-semibold ${Number(m.qty) < 0 ? 'text-danger' : 'text-success'}`}>
                       {Math.round(Number(m.qty)) > 0 ? `+${Math.round(Number(m.qty))}` : Math.round(Number(m.qty))}
                     </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">₹ {formatINR(m.rate)}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums font-semibold">{Math.round(Number(m.balance))}</td>
+                    <td className="px-2 py-1.5 text-left tabular-nums">₹ {formatINR(m.rate)}</td>
+                    <td className="px-2 py-1.5 text-left tabular-nums font-semibold">{Math.round(Number(m.balance))}</td>
                     <td className="px-2 py-1.5 text-muted">{m.note ?? '—'}</td>
                   </tr>
                 ))}
@@ -273,8 +393,8 @@ export function InventoryPage() {
             <option value="ADD">Add Stock (+)</option>
             <option value="DEDUCT">Deduct Stock (-)</option>
           </Select>
-          <Select label="Item" value={adjItemId} onChange={(e) => setAdjItemId(e.target.value)} required>
-            <option value="">— Select Item —</option>
+          <Select label="Product" value={adjItemId} onChange={(e) => setAdjItemId(e.target.value)} required>
+            <option value="">— Select Product —</option>
             {(stockQ.data?.items ?? []).map((i) => <option key={i.id} value={i.id}>{i.code} — {i.name}</option>)}
           </Select>
           <Input
@@ -349,6 +469,10 @@ export function ProductionPage() {
 
   React.useEffect(() => {
     void getCachedItems(company).then(setItems);
+    void syncItemsCache(company).then(setItems).catch(() => null);
+    return subscribeSnapshotRefresh(() => {
+      void syncItemsCache(company).then(setItems).catch(() => null);
+    });
   }, [company]);
 
   function openNewProd() {
@@ -427,7 +551,10 @@ export function ProductionPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-ink">Production Entry</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-ink">Production Entry</h1>
+            <ShortcutBadge keys="Alt + 4" />
+          </div>
           <p className="text-xs text-muted">Select finished goods produced &amp; raw materials consumed (FR-G1, FR-G2)</p>
         </div>
         <Button onClick={openNewProd}><Plus className="h-4 w-4" /> New Production</Button>
@@ -439,11 +566,11 @@ export function ProductionPage() {
             <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
               <th className="px-3 py-2">Prod No</th>
               <th className="px-3 py-2">Date</th>
-              <th className="px-3 py-2">Finished Item</th>
-              <th className="px-3 py-2 text-right">Qty Produced</th>
-              <th className="px-3 py-2 text-right">Material Cost</th>
-              <th className="px-3 py-2 text-right">Unit Cost</th>
-              <th className="px-3 py-2 text-right">Actions</th>
+              <th className="px-3 py-2">Finished Product</th>
+              <th className="px-3 py-2 text-left">Qty Produced</th>
+              <th className="px-3 py-2 text-left">Material Cost</th>
+              <th className="px-3 py-2 text-left">Unit Cost</th>
+              <th className="px-3 py-2 text-left">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -456,10 +583,10 @@ export function ProductionPage() {
                 <td className="px-3 py-2 font-mono text-xs font-semibold text-accent-text">{p.prodNumber}</td>
                 <td className="px-3 py-2 text-xs tabular-nums">{formatDate(p.date)}</td>
                 <td className="px-3 py-2 font-medium">{p.finishedItemName}</td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold">{Math.round(Number(p.qtyProduced))} {p.unit}</td>
-                <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(p.totalMaterialCost)}</td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(p.unitCostPrice)}</td>
-                <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                <td className="px-3 py-2 text-left tabular-nums font-semibold">{Math.round(Number(p.qtyProduced))} {p.unit}</td>
+                <td className="px-3 py-2 text-left tabular-nums">₹ {formatINR(p.totalMaterialCost)}</td>
+                <td className="px-3 py-2 text-left tabular-nums font-semibold">₹ {formatINR(p.unitCostPrice)}</td>
+                <td className="px-3 py-2 text-left" onClick={(e) => e.stopPropagation()}>
                   <Button size="sm" variant="secondary" onClick={() => openEditProd(p)}>Edit</Button>
                 </td>
               </tr>
@@ -495,9 +622,9 @@ export function ProductionPage() {
                   <tr className="border-b border-border bg-zebra text-left text-muted">
                     <th className="px-3 py-2">Code</th>
                     <th className="px-3 py-2">Raw Material</th>
-                    <th className="px-3 py-2 text-right">Qty Used</th>
-                    <th className="px-3 py-2 text-right">Raw Rate</th>
-                    <th className="px-3 py-2 text-right">Line Cost</th>
+                    <th className="px-3 py-2 text-left">Qty Used</th>
+                    <th className="px-3 py-2 text-left">Raw Rate</th>
+                    <th className="px-3 py-2 text-left">Line Cost</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -505,9 +632,9 @@ export function ProductionPage() {
                     <tr key={`${inp.rawItemId}-${idx}`} className="border-b border-border even:bg-zebra/40">
                       <td className="px-3 py-2 font-mono">{inp.rawItemCode}</td>
                       <td className="px-3 py-2 font-medium">{inp.rawItemName}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{Math.round(Number(inp.qtyConsumed))} {inp.unit}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(inp.unitCost)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(inp.lineCost)}</td>
+                      <td className="px-3 py-2 text-left tabular-nums">{Math.round(Number(inp.qtyConsumed))} {inp.unit}</td>
+                      <td className="px-3 py-2 text-left tabular-nums">₹ {formatINR(inp.unitCost)}</td>
+                      <td className="px-3 py-2 text-left tabular-nums font-semibold">₹ {formatINR(inp.lineCost)}</td>
                     </tr>
                   ))}
                   {!selectedProd.inputs.length && (
@@ -548,7 +675,7 @@ export function ProductionPage() {
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="sm:col-span-2">
               <Select
-                label="Finished Item"
+                label="Finished Product"
                 value={finishedId}
                 onChange={(e) => {
                   const id = e.target.value;
@@ -559,7 +686,7 @@ export function ProductionPage() {
                 }}
                 required
               >
-                <option value="">— Select Finished Item —</option>
+                <option value="">— Select Finished Product —</option>
                 {items.filter((i) => i.itemType === 'FINISHED').map((i) => <option key={i.id} value={i.id}>{i.code} — {i.name}</option>)}
               </Select>
             </div>

@@ -12,9 +12,9 @@ import {
 } from '@ubi/shared';
 import { Plus, Printer, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { syncItemsCache, syncLedgersCache } from '../lib/cache';
+import { subscribeSnapshotRefresh, syncItemsCache, syncLedgersCache } from '../lib/cache';
 import type { ItemDto, LedgerDto, MeDto } from '../lib/types';
-import { Badge, Button, Input, Modal, Select } from '../components/ui';
+import { Badge, Button, Input, Modal, PartySearchSelect, Select, ShortcutBadge } from '../components/ui';
 
 interface PurchaseLineDto {
   itemId: string;
@@ -94,6 +94,7 @@ export function PurchasesPage() {
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
   const [page, setPage] = React.useState(1);
+  const [detailPo, setDetailPo] = React.useState<PurchaseDto | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
 
@@ -115,6 +116,8 @@ export function PurchasesPage() {
         summary?: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
       }>(`/purchases?${p}`);
     },
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
 
   React.useEffect(() => {
@@ -150,7 +153,11 @@ export function PurchasesPage() {
 
   React.useEffect(() => {
     void refreshMasters();
-  }, [refreshMasters, open]);
+    return subscribeSnapshotRefresh(() => {
+      void refreshMasters();
+      void qc.invalidateQueries({ queryKey: ['purchases'] });
+    });
+  }, [refreshMasters, open, qc]);
 
   React.useEffect(() => {
     const editParam = sp.get('edit');
@@ -222,6 +229,7 @@ export function PurchasesPage() {
     await qc.invalidateQueries({ queryKey: ['purchases'] });
     await qc.invalidateQueries({ queryKey: ['stock-summary'] });
     await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+    await qc.invalidateQueries({ queryKey: ['past-bills'] });
   }
 
   const previewBillNo = React.useMemo(() => {
@@ -239,15 +247,12 @@ export function PurchasesPage() {
     });
   }, [editingId, editingBillNo, seriesList, docType, date]);
 
-  // Sort Sellers first so newly created Sellers appear at the top
+  // Filter to Suppliers (Seller) and Both (Customer & Seller) so Buyer-only ledgers do not clutter Purchases
   const sortedSuppliers = React.useMemo(() => {
     return [...ledgers]
-      .filter((l) => l.isActive)
-      .sort((a, b) => {
-        if (a.category === b.category) return a.name.localeCompare(b.name);
-        return a.category === 'SELLER' ? -1 : 1;
-      });
-  }, [ledgers]);
+      .filter((l) => l.isActive && (l.category === 'SELLER' || l.category === 'BOTH' || l.id === partyId))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [ledgers, partyId]);
 
   const subtotal = lines.reduce((sum, l) => {
     const q = Number(l.qty) || 0;
@@ -277,7 +282,7 @@ export function PurchasesPage() {
       .filter((x): x is NonNullable<typeof x> => !!x);
 
     if (!partyId || !valid.length) {
-      setErr('Select a supplier and at least one item.');
+      setErr('Select a supplier and at least one product.');
       return;
     }
 
@@ -303,6 +308,7 @@ export function PurchasesPage() {
       await qc.invalidateQueries({ queryKey: ['purchases'] });
       await qc.invalidateQueries({ queryKey: ['stock-summary'] });
       await qc.invalidateQueries({ queryKey: ['dashboard-tiles'] });
+      await qc.invalidateQueries({ queryKey: ['past-bills'] });
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : 'Save failed');
     } finally {
@@ -311,12 +317,15 @@ export function PurchasesPage() {
   }
 
   return (
-    <div className="flex h-[calc(100dvh-90px)] flex-col gap-2 overflow-hidden">
+    <div className="flex h-[calc(100dvh-74px)] flex-col gap-2 overflow-hidden">
       {!open && (
         <>
       <div className="flex shrink-0 items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-ink">{t('purchases.title')}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-ink">{t('purchases.title')}</h1>
+            <ShortcutBadge keys="Alt + 2" />
+          </div>
           <p className="text-xs text-muted">Purchase, Purchase Return, PO, Inward &amp; RCM</p>
         </div>
         <Button
@@ -331,12 +340,13 @@ export function PurchasesPage() {
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
         <div className="grid shrink-0 grid-cols-2 items-end gap-2 p-2.5 sm:grid-cols-3 lg:grid-cols-5">
-          <Select label="Party (Supplier)" value={filterPartyId} onChange={(e) => setFilterPartyId(e.target.value)}>
-            <option value="">All Parties</option>
-            {sortedSuppliers.map((l) => (
-              <option key={l.id} value={l.id}>{l.name}</option>
-            ))}
-          </Select>
+          <PartySearchSelect
+            label="Party (Supplier)"
+            value={filterPartyId}
+            onChange={(id) => setFilterPartyId(id)}
+            options={sortedSuppliers}
+            allLabel="All Parties"
+          />
           <Select label="Payment Status" value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as 'ALL' | 'OUTSTANDING' | 'PAID')}>
             <option value="ALL">All</option>
             <option value="OUTSTANDING">Outstanding</option>
@@ -361,24 +371,30 @@ export function PurchasesPage() {
         </div>
         <div className="min-h-0 flex-1 overflow-auto border-t border-border">
           <table className="w-full border-collapse text-sm">
-            <thead className="sticky top-0 z-10 bg-zebra shadow-sm">
-              <tr className="border-b border-border bg-zebra text-left text-xs font-semibold text-muted">
-                <th className="px-3 py-2">No</th>
-                <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">Mode</th>
-                <th className="px-3 py-2">Supplier</th>
-                <th className="px-3 py-2">Supplier Bill</th>
-                <th className="px-3 py-2 text-right">Total</th>
-                <th className="px-3 py-2 text-right">Received</th>
-                <th className="px-3 py-2 text-right">Pending</th>
-                <th className="px-3 py-2 text-right">Actions</th>
+            <thead className="sticky top-0 z-10 shadow-sm">
+              <tr className="text-left text-xs font-semibold">
+                <th className="w-28 px-3 py-2.5 text-left">No</th>
+                <th className="w-28 px-3 py-2.5 text-left">Date</th>
+                <th className="w-24 px-3 py-2.5 text-left">Mode</th>
+                <th className="px-3 py-2.5 text-left">Supplier</th>
+                <th className="w-36 px-3 py-2.5 text-left">Supplier Bill</th>
+                <th className="w-32 px-3 py-2.5 text-left">Total</th>
+                <th className="w-32 px-3 py-2.5 text-left">Received</th>
+                <th className="w-32 px-3 py-2.5 text-left">Pending</th>
+                <th className="w-36 px-3 py-2.5 text-left">Actions</th>
               </tr>
             </thead>
             <tbody>
               {(listQ.data?.items ?? []).map((p) => (
                 <tr
                   key={p.id}
-                  onClick={() => void openEdit(p)}
+                  onClick={() => {
+                    if (p.docType === 'PURCHASE_ORDER') {
+                      void apiFetch<PurchaseDto>(`/purchases/${p.id}`).then(setDetailPo);
+                    } else {
+                      void openEdit(p);
+                    }
+                  }}
                   className="cursor-pointer border-b border-border even:bg-zebra/40 hover:bg-zebra"
                 >
                   <td className="px-3 py-2 font-mono text-xs font-semibold">{p.billNumber}</td>
@@ -388,17 +404,17 @@ export function PurchasesPage() {
                   </td>
                   <td className="px-3 py-2 font-medium">{p.partyName}</td>
                   <td className="px-3 py-2 text-xs">{p.supplierBillNo || '—'}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(p.total)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-medium text-success">₹ {formatINR(p.received ?? '0.00')}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-medium">
+                  <td className="px-3 py-2 text-left tabular-nums font-semibold">₹ {formatINR(p.total)}</td>
+                  <td className="px-3 py-2 text-left tabular-nums font-medium text-success">₹ {formatINR(p.received ?? '0.00')}</td>
+                  <td className="px-3 py-2 text-left tabular-nums font-bold">
                     {p.paymentStatus === 'OUTSTANDING' ? (
                       <span className="text-danger">₹ {formatINR(p.pendingAmount ?? p.total)}</span>
                     ) : (
-                      <span className="text-muted">₹ 0.00</span>
+                      <span className="text-muted font-medium">₹ 0.00</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex justify-end gap-1.5">
+                  <td className="px-3 py-2 text-left" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex justify-start gap-1.5">
                       <Button
                         size="sm"
                         variant="secondary"
@@ -437,25 +453,43 @@ export function PurchasesPage() {
                 <div className="flex items-center justify-between border-t border-border bg-surface px-4 py-1.5 text-xs text-muted">
                   <span>Page {page} of {totalPages} ({total} bills)</span>
                   <div className="flex gap-1.5">
-                    <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</Button>
-                    <Button size="sm" variant="secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label="Previous page"
+                      title="Previous page"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      &lt;
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label="Next page"
+                      title="Next page"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      &gt;
+                    </Button>
                   </div>
                 </div>
               )}
               <div className="grid shrink-0 grid-cols-2 divide-y divide-border border-t border-border bg-zebra/50 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-                <div className="px-4 py-2.5">
+                <div className="px-4 py-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Net Purchases</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">₹ {formatINR(sum?.totalNet ?? '0.00')}</div>
                 </div>
-                <div className="px-4 py-2.5">
+                <div className="px-4 py-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Outstanding</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-danger">₹ {formatINR(sum?.totalOutstanding ?? '0.00')}</div>
                 </div>
-                <div className="px-4 py-2.5">
+                <div className="px-4 py-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Credit</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-info">₹ {formatINR(sum?.totalCredit ?? '0.00')}</div>
                 </div>
-                <div className="px-4 py-2.5">
+                <div className="px-4 py-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Total Cash</div>
                   <div className="mt-0.5 text-lg font-extrabold tabular-nums text-success">₹ {formatINR(sum?.totalCash ?? '0.00')}</div>
                 </div>
@@ -478,13 +512,13 @@ export function PurchasesPage() {
         }, new Decimal(0));
         const netTotal = new Decimal(grandTotal).plus(estimatedGst).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
         return (
-          <form onSubmit={save} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
+          <form onSubmit={save} className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
             {err && <div className="shrink-0 rounded border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
 
             {/* 3-Column Header matching Sales Entry (equal height boxes) */}
-            <div className="grid shrink-0 items-stretch gap-3 lg:grid-cols-12">
+            <div className="grid shrink-0 grid-cols-1 items-stretch gap-3 min-[1100px]:grid-cols-12">
               {/* Col 1 (4/12): Supplier */}
-              <div className="flex h-full flex-col justify-between rounded-lg border border-border bg-surface p-3 shadow-sm lg:col-span-4">
+              <div className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-border bg-surface p-3 shadow-sm min-[1100px]:col-span-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <label className="text-[11px] font-bold uppercase tracking-wide text-muted">Supplier Name</label>
@@ -501,7 +535,7 @@ export function PurchasesPage() {
                     <option value="">— Select Supplier —</option>
                     {sortedSuppliers.map((l) => (
                       <option key={l.id} value={l.id}>
-                        {l.name} ({l.category === 'BUYER' ? 'Customer' : 'Seller'})
+                        {l.name}{l.category === 'BOTH' ? ' (Customer & Seller)' : ''}
                       </option>
                     ))}
                   </select>
@@ -531,7 +565,7 @@ export function PurchasesPage() {
               </div>
 
               {/* Col 2 (3/12): Document Details */}
-              <div className="flex flex-col justify-between rounded-lg border border-border bg-surface p-3 shadow-sm lg:col-span-3">
+              <div className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-border bg-surface p-3 shadow-sm min-[1100px]:col-span-3">
                 <div className="space-y-2">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -602,7 +636,7 @@ export function PurchasesPage() {
               </div>
 
               {/* Col 3 (5/12): Recent Purchases Panel */}
-              <div className="flex flex-col justify-between rounded-lg border border-border bg-surface p-3 shadow-sm lg:col-span-5">
+              <div className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-border bg-surface p-3 shadow-sm min-[1100px]:col-span-5">
                 <div className="mb-1.5 flex items-center justify-between text-[11px]">
                   <span className="font-bold uppercase tracking-wide text-ink">
                     Recent Purchases
@@ -619,11 +653,11 @@ export function PurchasesPage() {
                 <div className="h-[118px] overflow-y-auto rounded border border-border">
                   {!focusedItemId ? (
                     <div className="flex h-full items-center justify-center text-xs text-muted">
-                      Select an item row to see previous purchase prices
+                      Select a product row to see previous purchase prices
                     </div>
                   ) : !(recentPurchaseQ.data?.items.length) ? (
                     <div className="flex h-full items-center justify-center text-xs text-muted">
-                      No previous purchases for this item
+                      No previous purchases for this product
                     </div>
                   ) : (
                     <table className="w-full text-[11px]">
@@ -632,10 +666,10 @@ export function PurchasesPage() {
                           <th className="px-2 py-1">Bill No</th>
                           <th className="px-2 py-1">Date</th>
                           <th className="px-2 py-1">Supplier</th>
-                          <th className="px-2 py-1 text-right">Qty</th>
-                          <th className="px-2 py-1 text-right">Rate</th>
-                          <th className="px-2 py-1 text-right">Total</th>
-                          <th className="px-2 py-1 text-right">Incl. GST</th>
+                          <th className="px-2 py-1 text-left">Qty</th>
+                          <th className="px-2 py-1 text-left">Rate</th>
+                          <th className="px-2 py-1 text-left">Total</th>
+                          <th className="px-2 py-1 text-left">Incl. GST</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -650,10 +684,10 @@ export function PurchasesPage() {
                             <td className="px-2 py-1 font-mono">{r.billNumber}</td>
                             <td className="px-2 py-1">{formatDate(r.date)}</td>
                             <td className="max-w-[90px] truncate px-2 py-1">{r.partyName}</td>
-                            <td className="px-2 py-1 text-right">{Number(r.qty)}</td>
-                            <td className="px-2 py-1 text-right font-semibold">₹{r.rate}</td>
-                            <td className="px-2 py-1 text-right font-semibold">₹{formatINR(r.totalCost)}</td>
-                            <td className="px-2 py-1 text-right">₹{r.taxRate}</td>
+                            <td className="px-2 py-1 text-left">{Number(r.qty)}</td>
+                            <td className="px-2 py-1 text-left font-semibold">₹{r.rate}</td>
+                            <td className="px-2 py-1 text-left font-semibold">₹{formatINR(r.totalCost)}</td>
+                            <td className="px-2 py-1 text-left">₹{r.taxRate}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -663,26 +697,26 @@ export function PurchasesPage() {
                 <div className="mt-1 flex items-center justify-between text-[11px] text-muted">
                   <span>Click any recent row to fill Unit Price</span>
                   <Link to="/items?new=1" className="font-semibold text-primary hover:underline">
-                    + Add New Item
+                    + Add New Product
                   </Link>
                 </div>
               </div>
             </div>
 
             {/* Item Grid */}
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
               <div className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full table-fixed border-collapse text-xs">
-                  <thead className="sticky top-0 z-10 bg-zebra text-left text-muted">
-                    <tr className="border-b border-border">
-                      <th className="w-10 px-2 py-2 text-center">Sno</th>
-                      <th className="w-28 px-2 py-2">Code</th>
-                      <th className="w-[36%] px-2 py-2">Item Name</th>
-                      <th className="w-24 px-2 py-2 text-right">Quantity</th>
-                      <th className="w-28 px-2 py-2 text-right">Unit Price</th>
-                      <th className="w-28 px-2 py-2 text-right">Total Cost</th>
-                      <th className="w-20 px-2 py-2 text-center">GST</th>
-                      <th className="w-10 px-1 py-2"></th>
+                  <thead className="sticky top-0 z-10 shadow-sm">
+                    <tr>
+                      <th className="w-12 px-2 py-2.5 text-left">Sno</th>
+                      <th className="w-28 px-1.5 py-2.5 text-left">Code</th>
+                      <th className="w-[36%] px-1.5 py-2.5 text-left">Product Name</th>
+                      <th className="w-24 px-1.5 py-2.5 text-left">Quantity</th>
+                      <th className="w-28 px-1.5 py-2.5 text-left">Unit Price</th>
+                      <th className="w-28 px-2 py-2.5 text-left">Total Cost</th>
+                      <th className="w-20 px-2 py-2.5 text-left">GST</th>
+                      <th className="w-12 px-1.5 py-2.5 text-left"></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -696,7 +730,7 @@ export function PurchasesPage() {
                           onFocusCapture={() => setFocusedRowIdx(idx)}
                           className={`cursor-pointer border-b border-border ${focusedRowIdx === idx ? 'bg-accent/10' : ''}`}
                         >
-                          <td className="px-2 py-1.5 text-center text-muted tabular-nums">{idx + 1}</td>
+                          <td className="px-2 py-1.5 text-left text-muted tabular-nums">{idx + 1}</td>
                           <td className="px-1.5 py-1">
                             <input
                               type="text"
@@ -727,7 +761,7 @@ export function PurchasesPage() {
                               }}
                               className="h-7 w-full truncate rounded border border-border bg-surface px-1.5 text-xs outline-none focus:border-accent"
                             >
-                              <option value="">— Select Item —</option>
+                              <option value="">— Select Product —</option>
                               {items.filter((x) => x.isActive).map((item) => (
                                 <option key={item.id} value={item.id}>{item.name} ({item.code})</option>
                               ))}
@@ -741,7 +775,7 @@ export function PurchasesPage() {
                               inputMode="numeric"
                               value={l.qty}
                               onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, qty: e.target.value.replace(/\D/g, '') } : r)))}
-                              className="h-7 w-full rounded border border-border px-1.5 text-right text-xs tabular-nums outline-none focus:border-accent"
+                              className="h-7 w-full rounded border border-border px-1.5 text-left text-xs tabular-nums outline-none focus:border-accent"
                             />
                           </td>
                           <td className="px-1.5 py-1">
@@ -751,16 +785,16 @@ export function PurchasesPage() {
                               min="0"
                               value={l.rate}
                               onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r)))}
-                              className="h-7 w-full rounded border border-border px-1.5 text-right text-xs tabular-nums outline-none focus:border-accent"
+                              className="h-7 w-full rounded border border-border px-1.5 text-left text-xs tabular-nums outline-none focus:border-accent"
                             />
                           </td>
-                          <td className="px-2 py-1 text-right font-semibold tabular-nums">
+                          <td className="px-2 py-1 text-left font-semibold tabular-nums">
                             ₹ {formatINR(rowTotal)}
                           </td>
-                          <td className="px-2 py-1 text-center text-[11px] font-medium text-muted">
+                          <td className="px-2 py-1 text-left text-[11px] font-medium text-muted">
                             {it ? `GST ${Number(it.gstPercent)}%` : '—'}
                           </td>
-                          <td className="px-1 py-1 text-center" onClick={(e) => e.stopPropagation()}>
+                          <td className="px-1.5 py-1 text-left" onClick={(e) => e.stopPropagation()}>
                             {lines.length > 1 && (
                               <button
                                 type="button"
@@ -777,7 +811,7 @@ export function PurchasesPage() {
                     })}
                     <tr className="border-t-2 border-amber-300 bg-amber-100 text-xs font-bold text-ink">
                       <td className="px-2 py-2" colSpan={3}>
-                        Items ({validLinesCount})
+                        Products ({validLinesCount})
                         <button
                           type="button"
                           onClick={() => {
@@ -790,10 +824,10 @@ export function PurchasesPage() {
                           + Add Line
                         </button>
                       </td>
-                      <td className="px-2 py-2 text-right tabular-nums">{totalQty}</td>
-                      <td className="px-2 py-2"></td>
-                      <td className="px-2 py-2 text-right tabular-nums">₹ {formatINR(subtotal)}</td>
-                      <td className="px-2 py-2 text-right text-[11px] font-normal text-muted" colSpan={2}>
+                      <td className="px-1.5 py-2 text-left tabular-nums">{totalQty}</td>
+                      <td className="px-1.5 py-2"></td>
+                      <td className="px-2 py-2 text-left tabular-nums">₹ {formatINR(subtotal)}</td>
+                      <td className="px-2 py-2 text-left text-[11px] font-normal text-muted" colSpan={2}>
                         Est. GST ₹{formatINR(estimatedGst.toFixed(2))}
                       </td>
                     </tr>
@@ -803,29 +837,32 @@ export function PurchasesPage() {
             </div>
 
             {/* Bottom Totals & Actions Card */}
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface p-3 shadow-sm">
-              <div className="flex flex-wrap items-center gap-4">
+            <div className="flex shrink-0 flex-wrap items-start justify-between gap-4 rounded-xl border border-border bg-surface p-3 shadow-sm">
+              <div className="flex flex-wrap items-start gap-6">
                 <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-muted">Net Total</div>
-                  <div className="text-2xl font-extrabold tabular-nums text-danger">₹ {formatINR(netTotal)}</div>
-                  <div className="text-[11px] text-muted tabular-nums">
+                  <div className="text-[11px] font-bold uppercase leading-none tracking-wide text-muted">Net Total</div>
+                  <div className="mt-1.5 flex h-9 items-center text-2xl font-extrabold leading-none tabular-nums text-danger">
+                    ₹ {formatINR(netTotal)}
+                  </div>
+                  <div className="mt-1 text-[11px] tabular-nums text-muted">
                     Subtotal ₹{formatINR(subtotal)} · GST ₹{formatINR(estimatedGst.toFixed(2))}
                   </div>
                 </div>
                 <div className="w-28">
-                  <Input
-                    label="Paid (₹)"
+                  <label className="block text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">Paid (₹)</label>
+                  <input
                     type="number"
                     step="0.01"
                     min="0"
                     value={paidAmount}
                     onChange={(e) => setPaidAmount(e.target.value)}
+                    className="mt-1.5 h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-right text-sm font-semibold tabular-nums outline-none focus:border-accent"
                   />
                 </div>
                 <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-muted">Balance</div>
+                  <div className="text-[11px] font-bold uppercase leading-none tracking-wide text-muted">Balance</div>
                   <div
-                    className={`text-xl font-extrabold tabular-nums ${
+                    className={`mt-1.5 flex h-9 items-center text-xl font-extrabold leading-none tabular-nums ${
                       Decimal.max(0, new Decimal(netTotal).minus(Number(paidAmount) || 0)).gt(0)
                         ? 'text-danger'
                         : 'text-success'
@@ -835,10 +872,24 @@ export function PurchasesPage() {
                   </div>
                 </div>
                 <div className="w-24">
-                  <Input label="Freight" type="number" step="0.01" value={freight} onChange={(e) => setFreight(e.target.value)} />
+                  <label className="block text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">Freight</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={freight}
+                    onChange={(e) => setFreight(e.target.value)}
+                    className="mt-1.5 h-9 w-full rounded-lg border border-border bg-surface px-2 text-right text-sm tabular-nums outline-none focus:border-accent"
+                  />
                 </div>
-                <div className="w-24">
-                  <Input label="Other Charges" type="number" step="0.01" value={otherCharges} onChange={(e) => setOtherCharges(e.target.value)} />
+                <div className="w-28">
+                  <label className="block text-[11px] font-semibold uppercase leading-none tracking-wide text-muted">Other Charges</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={otherCharges}
+                    onChange={(e) => setOtherCharges(e.target.value)}
+                    className="mt-1.5 h-9 w-full rounded-lg border border-border bg-surface px-2 text-right text-sm tabular-nums outline-none focus:border-accent"
+                  />
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -867,6 +918,72 @@ export function PurchasesPage() {
           </form>
         );
       })()}
+
+      <Modal open={!!detailPo} wide title={`Purchase Order Details — ${detailPo?.billNumber ?? ''}`} onClose={() => setDetailPo(null)}>
+        {detailPo && (
+          <div className="space-y-3">
+            <div className="grid gap-2 rounded-lg border border-border bg-zebra/50 p-3 text-xs sm:grid-cols-4">
+              <div><div className="text-muted">Supplier</div><div className="font-bold text-ink">{detailPo.partyName}</div></div>
+              <div><div className="text-muted">Date</div><div className="font-semibold tabular-nums">{formatDate(detailPo.date)}</div></div>
+              <div><div className="text-muted">Supplier Bill</div><div className="font-mono">{detailPo.supplierBillNo || '—'}</div></div>
+              <div><div className="text-muted">Total</div><div className="font-extrabold text-primary tabular-nums">₹ {formatINR(detailPo.total)}</div></div>
+            </div>
+            <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-zebra text-left text-muted">
+                  <tr className="border-b border-border">
+                    <th className="px-2 py-1.5">Product</th>
+                    <th className="px-2 py-1.5 text-left">HSN</th>
+                    <th className="px-2 py-1.5 text-left">Qty</th>
+                    <th className="px-2 py-1.5 text-left">Rate</th>
+                    <th className="px-2 py-1.5 text-left">GST %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detailPo.lines.map((l, idx) => (
+                    <tr key={`${l.itemId}-${idx}`} className="border-b border-border">
+                      <td className="px-2 py-1.5 font-medium">{l.description}</td>
+                      <td className="px-2 py-1.5 font-mono">{l.hsn}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{Math.round(Number(l.qty))}</td>
+                      <td className="px-2 py-1.5 tabular-nums">₹ {formatINR(l.rate)}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{l.gstPercent}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <Button size="sm" variant="secondary" onClick={() => setDetailPo(null)}>Close</Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={async () => {
+                  const res = await fetch('/api/v1/print/pdf', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({ billIds: [detailPo.id], paperSize: 'A4', copies: ['Original for Recipient'] }),
+                  });
+                  const blob = await res.blob();
+                  window.open(URL.createObjectURL(blob), '_blank');
+                }}
+              >
+                <Printer className="h-3.5 w-3.5" /> Print
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const target = detailPo;
+                  setDetailPo(null);
+                  void openEdit(target);
+                }}
+              >
+                Edit Order
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={!!cancelTarget} title={`Cancel Purchase ${cancelTarget?.billNumber ?? ''}`} onClose={() => setCancelTarget(null)}>
         <form onSubmit={doCancel} className="space-y-3">

@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE `Ledger` MODIFY COLUMN `category` ENUM('BUYER', 'SELLER', 'BOTH') NOT NULL DEFAULT 'BUYER';

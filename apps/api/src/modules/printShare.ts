@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import nodemailer from 'nodemailer';
+import { idParamSchema } from '@ubi/shared';
 import { mount, validatedQuery } from '../api';
 import { badRequest, notFound } from '../http';
 import { writeAudit } from '../services/audit';
+import { buildWorkbook } from '../services/excel';
 import { renderBillHtml, renderBillsPdf } from '../services/pdf';
 import type { CompanyDb } from '../db';
 
@@ -55,6 +57,77 @@ export function printShareRoutes(): Router {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename="bill-${bills[0]!.billNumber.replaceAll('/', '-')}.pdf"`);
       res.send(pdf);
+    },
+  });
+
+  mount(r, '/print', {
+    method: 'get', path: '/:id/excel', tag: 'Print & Share', summary: 'Download a single bill/invoice as Excel (.xlsx)',
+    params: idParamSchema,
+    handler: async (req, res) => {
+      const db = req.db!;
+      const [company, bill] = await Promise.all([
+        db.companyProfile.findFirstOrThrow(),
+        db.bill.findUnique({
+          where: { id: req.params.id as string },
+          include: { party: true, lines: { include: { unit: true }, orderBy: { sno: 'asc' } } },
+        }),
+      ]);
+      if (!bill) throw notFound('Bill not found');
+
+      const columns = [
+        { header: 'SNo', key: 'sno', width: 14 },
+        { header: 'Description', key: 'description', width: 32 },
+        { header: 'HSN', key: 'hsn', width: 12 },
+        { header: 'Qty', key: 'qty', width: 10 },
+        { header: 'Unit', key: 'unit', width: 8 },
+        { header: 'Rate', key: 'rate', width: 12 },
+        { header: 'Dis %', key: 'discountPct', width: 9 },
+        { header: 'Dis Amt', key: 'discountAmt', width: 11 },
+        { header: 'Taxable', key: 'taxable', width: 13 },
+        { header: 'GST %', key: 'gstPercent', width: 9 },
+        { header: 'CGST', key: 'cgst', width: 11 },
+        { header: 'SGST', key: 'sgst', width: 11 },
+        { header: 'IGST', key: 'igst', width: 11 },
+        { header: 'Amount', key: 'amount', width: 14 },
+      ];
+
+      const rows: Record<string, string | number | boolean | null>[] = [
+        { sno: 'Company', description: company.name, hsn: 'GSTIN', qty: company.gstin ?? '' },
+        { sno: 'Bill No', description: bill.billNumber, hsn: 'Date', qty: bill.date.toISOString().slice(0, 10), unit: 'Type', rate: bill.docType.replaceAll('_', ' ') },
+        { sno: 'Party', description: bill.party.name, hsn: 'GSTIN', qty: bill.party.gstin ?? '' },
+        { sno: '' },
+        ...bill.lines.map((l) => ({
+          sno: l.sno,
+          description: l.description,
+          hsn: l.hsn,
+          qty: Number(l.qty),
+          unit: l.unit.code,
+          rate: l.rate.toFixed(2),
+          discountPct: l.discountPct.toFixed(2),
+          discountAmt: l.discountAmt.toFixed(2),
+          taxable: l.taxable.toFixed(2),
+          gstPercent: l.gstPercent.toFixed(2),
+          cgst: l.cgst.toFixed(2),
+          sgst: l.sgst.toFixed(2),
+          igst: l.igst.toFixed(2),
+          amount: l.amount.toFixed(2),
+        })),
+        { sno: '' },
+        {
+          sno: 'Totals',
+          description: `Round Off: ${bill.roundOff.toFixed(2)}`,
+          taxable: bill.taxable.toFixed(2),
+          cgst: bill.cgst.toFixed(2),
+          sgst: bill.sgst.toFixed(2),
+          igst: bill.igst.toFixed(2),
+          amount: bill.total.toFixed(2),
+        },
+      ];
+
+      const buf = await buildWorkbook('Invoice', columns, rows);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="bill-${bill.billNumber.replaceAll('/', '-')}.xlsx"`);
+      res.send(buf);
     },
   });
 

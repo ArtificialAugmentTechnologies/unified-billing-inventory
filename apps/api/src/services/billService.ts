@@ -1,4 +1,4 @@
-import { Decimal, calculateBill } from '@ubi/shared';
+import { Decimal, calculateBill, isQuotationDocType } from '@ubi/shared';
 import type { BillInput } from '@ubi/shared';
 import type { DocType, Prisma, StockSource } from '../generated/company';
 import type { CompanyDb } from '../db';
@@ -42,7 +42,7 @@ export async function saveBill(
   const uniqueItemIds = [...new Set(input.lines.map((l) => l.itemId))];
   const existingItems = await db.item.findMany({ where: { id: { in: uniqueItemIds } }, select: { id: true } });
   if (existingItems.length !== uniqueItemIds.length) {
-    throw badRequest('One or more selected items were not found. Please re-select the items or clear the draft.');
+    throw badRequest('One or more selected products were not found. Please re-select the products or clear the draft.');
   }
   if (input.shipToId) {
     const shipTo = await db.ledger.findUnique({ where: { id: input.shipToId } });
@@ -52,6 +52,8 @@ export async function saveBill(
   const rule = await db.regionTaxRule.findUnique({ where: { region: party.region } });
   const taxMode = rule?.taxMode ?? 'CGST_SGST';
   const isEstimate = input.docType === 'ESTIMATE';
+  const isQuote = isQuotationDocType(input.docType);
+  const effectiveConvertedFromId = opts.convertedFromId ?? input.convertedFromId ?? undefined;
 
   if (isEstimate) {
     const estSetting = await db.setting.findUnique({ where: { key: 'estimateEnabled' } });
@@ -75,6 +77,8 @@ export async function saveBill(
     let seriesNumber: number;
     let version = 1;
     let before: unknown = undefined;
+    let existingQuoteStatus: 'PENDING' | 'CONVERTED' | 'LOST' | null = null;
+    let existingValidUntil: Date | null = null;
 
     if (opts.id) {
       const existing = await tx.bill.findUnique({
@@ -83,6 +87,11 @@ export async function saveBill(
       });
       if (!existing) throw notFound('Bill not found');
       if (existing.status === 'CANCELLED') throw conflict('Cancelled bills cannot be edited');
+      if (existing.quotationStatus === 'CONVERTED' || existing.quotationStatus === 'LOST') {
+        throw conflict(`A ${existing.quotationStatus.toLowerCase()} quotation/estimation cannot be edited`);
+      }
+      existingQuoteStatus = existing.quotationStatus;
+      existingValidUntil = existing.validUntil;
       const allocSum = existing.allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0));
       if (allocSum.gt(0) && allocSum.plus(existing.received).gte(existing.total)) {
         throw conflict('Bills fully settled by vouchers cannot be edited');
@@ -97,12 +106,29 @@ export async function saveBill(
       await tx.billTaxSummary.deleteMany({ where: { billId: opts.id } });
       await tx.stockMovement.deleteMany({ where: { sourceId: opts.id } });
     } else {
+      if (effectiveConvertedFromId) {
+        const src = await tx.bill.findUnique({ where: { id: effectiveConvertedFromId } });
+        if (!src) throw notFound('Source document not found');
+        if (src.status === 'CANCELLED') throw conflict('Cancelled document cannot be converted');
+        if (src.convertedBillId) {
+          throw conflict(`This ${src.docType.replaceAll('_', ' ').toLowerCase()} is already converted and cannot be converted again`);
+        }
+        if (isQuotationDocType(src.docType) && src.quotationStatus && src.quotationStatus !== 'PENDING') {
+          throw conflict(`This ${src.docType.toLowerCase()} is already ${src.quotationStatus.toLowerCase()} and cannot be converted again`);
+        }
+      }
       const alloc = await allocateNumber(tx, input.docType as DocType, fy.id);
       billNumber = alloc.formatted;
       seriesNumber = alloc.number;
     }
 
     const oldBal = isEstimate ? new Decimal((await getPartyBalance(tx, party.id, fy.id)).signed) : new Decimal(0);
+    // Quotations & Estimations always ignore received amount
+    const effectiveReceived = isQuote
+      ? '0.00'
+      : input.creditCash === 'CASH' && new Decimal(input.received).isZero()
+        ? calc.total
+        : input.received;
 
     const data: Prisma.BillUncheckedCreateInput = {
       docType: input.docType as DocType,
@@ -127,16 +153,25 @@ export async function saveBill(
       igst: calc.igst,
       roundOff: calc.roundOff,
       total: calc.total,
-      received: input.creditCash === 'CASH' && new Decimal(input.received).isZero() ? calc.total : input.received,
+      received: effectiveReceived,
       oldBalance: oldBal.toFixed(2),
+      quotationStatus: isQuote ? (existingQuoteStatus ?? 'PENDING') : null,
+      validUntil: isQuote ? (input.validUntil ? new Date(`${input.validUntil}T00:00:00Z`) : existingValidUntil) : null,
       transport: (input.transport ?? undefined) as Prisma.InputJsonValue | undefined,
-      convertedFromId: opts.convertedFromId ?? null,
+      convertedFromId: effectiveConvertedFromId ?? null,
       version,
     };
 
     const bill = opts.id
       ? await tx.bill.update({ where: { id: opts.id }, data })
       : await tx.bill.create({ data });
+
+    if (!opts.id && effectiveConvertedFromId && !isQuote) {
+      await tx.bill.updateMany({
+        where: { id: effectiveConvertedFromId, docType: { in: ['QUOTATION', 'ESTIMATE', 'SALES_ORDER', 'DELIVERY_CHALLAN'] } },
+        data: { quotationStatus: 'CONVERTED', convertedBillId: bill.id },
+      });
+    }
 
     await tx.billLine.createMany({
       data: calc.lines.map((l) => ({ ...l, billId: bill.id })),

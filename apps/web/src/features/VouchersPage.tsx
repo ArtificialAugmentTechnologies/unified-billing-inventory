@@ -3,9 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDate, formatINR, VOUCHER_DOC_TYPES } from '@ubi/shared';
 import { Plus } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { getCachedLedgers } from '../lib/cache';
+import { getCachedLedgers, subscribeSnapshotRefresh, syncLedgersCache } from '../lib/cache';
 import type { LedgerDto, MeDto } from '../lib/types';
-import { Badge, Button, Card, Input, Modal, Select } from '../components/ui';
+import { Badge, Button, Card, Input, Modal, Select, ShortcutBadge } from '../components/ui';
 
 export function VouchersPage() {
   const qc = useQueryClient();
@@ -61,6 +61,10 @@ export function VouchersPage() {
 
   React.useEffect(() => {
     void getCachedLedgers(company).then(setLedgers);
+    void syncLedgersCache(company).then(setLedgers).catch(() => null);
+    return subscribeSnapshotRefresh(() => {
+      void syncLedgersCache(company).then(setLedgers).catch(() => null);
+    });
   }, [company]);
 
   async function save(e: React.FormEvent) {
@@ -84,7 +88,10 @@ export function VouchersPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-ink">Vouchers &amp; Outstanding</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-ink">Vouchers &amp; Outstanding</h1>
+            <ShortcutBadge keys="Alt + 7" />
+          </div>
           <p className="text-xs text-muted">Receipts, Payments, Journals, Contra, Debit/Credit Notes &amp; Ageing (FR-H1, FR-H2)</p>
         </div>
         <div className="flex gap-2">
@@ -107,7 +114,7 @@ export function VouchersPage() {
                 <th className="px-3 py-2">Date</th>
                 <th className="px-3 py-2">Type</th>
                 <th className="px-3 py-2">Particulars</th>
-                <th className="px-3 py-2 text-right">Amount</th>
+                <th className="px-3 py-2 text-left">Amount</th>
               </tr>
             </thead>
             <tbody>
@@ -122,7 +129,7 @@ export function VouchersPage() {
                     ))}
                     {v.narration && <div className="text-muted">{v.narration}</div>}
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums font-semibold">₹ {formatINR(v.totalAmount)}</td>
+                  <td className="px-3 py-2 text-left tabular-nums font-semibold">₹ {formatINR(v.totalAmount)}</td>
                 </tr>
               ))}
               {!vouchersQ.data?.items.length && (
@@ -140,8 +147,8 @@ export function VouchersPage() {
                 <th className="px-3 py-2">Date</th>
                 <th className="px-3 py-2">Party</th>
                 <th className="px-3 py-2">Age Bucket</th>
-                <th className="px-3 py-2 text-right">Bill Total</th>
-                <th className="px-3 py-2 text-right">Pending</th>
+                <th className="px-3 py-2 text-left">Bill Total</th>
+                <th className="px-3 py-2 text-left">Pending</th>
               </tr>
             </thead>
             <tbody>
@@ -151,8 +158,8 @@ export function VouchersPage() {
                   <td className="px-3 py-2 text-xs tabular-nums">{formatDate(o.date)}</td>
                   <td className="px-3 py-2 font-medium">{o.partyName}</td>
                   <td className="px-3 py-2"><Badge tone={o.overdueDays > 0 ? 'danger' : 'info'}>{o.bucket} days</Badge></td>
-                  <td className="px-3 py-2 text-right tabular-nums">₹ {formatINR(o.total)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-bold text-danger">₹ {formatINR(o.pending)}</td>
+                  <td className="px-3 py-2 text-left tabular-nums">₹ {formatINR(o.total)}</td>
+                  <td className="px-3 py-2 text-left tabular-nums font-bold text-danger">₹ {formatINR(o.pending)}</td>
                 </tr>
               ))}
               {!outstandingQ.data?.items.length && (

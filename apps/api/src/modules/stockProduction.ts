@@ -58,7 +58,7 @@ export function stockProductionRoutes(): Router {
     handler: async (req, res) => {
       const itemId = req.params.id as string;
       const item = await req.db!.item.findUnique({ where: { id: itemId }, include: { unit: true } });
-      if (!item) throw notFound('Item not found');
+      if (!item) throw notFound('Product not found');
       const mvs = await req.db!.stockMovement.findMany({
         where: { itemId },
         orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
