@@ -34,8 +34,8 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: (count, err) => !(err instanceof ApiError && err.status === 401) && count < 1,
-      staleTime: 0,
-      refetchOnWindowFocus: true,
+      staleTime: 10_000,
+      refetchOnWindowFocus: false,
       refetchOnReconnect: true,
     },
   },
@@ -53,17 +53,7 @@ function DataSyncBridge() {
         void qc.invalidateQueries();
       }
     });
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        void qc.invalidateQueries({ queryKey: ['me'] });
-        void qc.invalidateQueries();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      unsub();
-      document.removeEventListener('visibilitychange', onVisible);
-    };
+    return unsub;
   }, [qc]);
   return null;
 }

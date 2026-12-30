@@ -53,7 +53,7 @@ export function InventoryPage() {
   const stockQ = useQuery({
     queryKey: ['stock-summary', q, lowOnly],
     queryFn: () => apiFetch<{ items: StockRow[] }>(`/stock/summary?lowOnly=${lowOnly}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 

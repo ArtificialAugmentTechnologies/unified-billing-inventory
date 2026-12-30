@@ -1,6 +1,7 @@
 // # Bulk Barcode Label Generator (Pure client-side Code 128B — zero DB impact, crash-proof for 500–5,000+ labels)
 import React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, Printer, QrCode } from 'lucide-react';
 import { formatINR } from '@ubi/shared';
 import { apiFetch } from '../lib/api';
@@ -15,6 +16,7 @@ const PREVIEW_PAGE_SIZE = 48;
 const MAX_QTY = 5000;
 
 export function BarcodesPage() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const me = qc.getQueryData<MeDto>(['me']);
 
@@ -151,23 +153,23 @@ export function BarcodesPage() {
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold text-ink">
             <QrCode className="h-5 w-5 text-primary" />
-            Barcode Generator
+            {t('barcodes.title')}
           </h1>
           <p className="text-xs text-muted">
-            Generate print-ready Code 128 barcodes for any product — supports bulk batches up to {MAX_QTY.toLocaleString()} labels with zero database load.
+            {t('barcodes.subtitle')}
           </p>
         </div>
         <Button onClick={openPrintLabels} disabled={!selectedItem}>
-          <Printer className="h-4 w-4" /> Print ({qty.toLocaleString()})
+          <Printer className="h-4 w-4" /> {t('barcodes.print')} ({qty.toLocaleString()})
         </Button>
       </div>
 
       <div className="grid flex-1 gap-4 lg:grid-cols-[360px_1fr] lg:items-stretch">
         {/* Controls Card */}
-        <Card title="Label Settings">
+        <Card title={t('barcodes.labelSettings')}>
           <div className="space-y-3">
             <PartySearchSelect
-              label={`Product (${items.length})`}
+              label={`${t('barcodes.product')} (${items.length})`}
               value={selectedId}
               onChange={(id) => {
                 if (id) setSelectedId(id);
@@ -178,7 +180,7 @@ export function BarcodesPage() {
 
             <div>
               <Input
-                label={`Quantity (1 – ${MAX_QTY.toLocaleString()})`}
+                label={t('barcodes.quantity')}
                 type="number"
                 min="1"
                 max={MAX_QTY}
@@ -246,7 +248,7 @@ export function BarcodesPage() {
                   onChange={(e) => setShowName(e.target.checked)}
                   className="h-4 w-4 rounded border-border accent-primary"
                 />
-                Show product name on label
+                {t('barcodes.showName')}
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink">
                 <input
@@ -255,7 +257,7 @@ export function BarcodesPage() {
                   onChange={(e) => setShowPrice(e.target.checked)}
                   className="h-4 w-4 rounded border-border accent-primary"
                 />
-                Show product rate on label
+                {t('barcodes.showRate')}
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink">
                 <input
@@ -264,7 +266,7 @@ export function BarcodesPage() {
                   onChange={(e) => setShowCompany(e.target.checked)}
                   className="h-4 w-4 rounded border-border accent-primary"
                 />
-                Show company name on label
+                {t('barcodes.showCompany')}
               </label>
             </div>
           </div>

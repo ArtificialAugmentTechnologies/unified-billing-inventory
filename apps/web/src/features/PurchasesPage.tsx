@@ -116,7 +116,7 @@ export function PurchasesPage() {
         summary?: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
       }>(`/purchases?${p}`);
     },
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 

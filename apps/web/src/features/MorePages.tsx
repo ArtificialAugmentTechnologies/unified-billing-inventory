@@ -598,9 +598,9 @@ export function CompanySettingsPage() {
         <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-surface p-1 shadow-2xs">
           {(
             [
-              { id: 'profile', label: 'Company Profile', icon: Building2 },
-              { id: 'masters', label: 'Masters & Tax Config', icon: FileSpreadsheet },
-              { id: 'account', label: 'Account & Session', icon: KeyRound },
+              { id: 'profile', label: t('settings.companyProfileTab'), icon: Building2 },
+              { id: 'masters', label: t('settings.mastersTaxTab'), icon: FileSpreadsheet },
+              { id: 'account', label: t('settings.accountSessionTab'), icon: KeyRound },
             ] as const
           ).map((item) => (
             <button
@@ -638,16 +638,16 @@ export function CompanySettingsPage() {
           {err && <div className="rounded bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
 
           <div className="grid gap-4 md:grid-cols-3">
-            <Card title="Company Profile (FR-L1)" className="md:col-span-2">
+            <Card title={t('settings.companyProfileCard')} className="md:col-span-2">
               <form onSubmit={saveProfile} className="space-y-3">
-                <Input label="Company Name" value={name} onChange={(e) => setName(e.target.value)} required />
+                <Input label={t('settings.companyName')} value={name} onChange={(e) => setName(e.target.value)} required />
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Input label="GSTIN" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
-                  <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                  <Input label={t('settings.gstin')} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
+                  <Input label={t('settings.email')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
                 </div>
-                <Input label="Phones (comma separated)" value={phones} onChange={(e) => setPhones(e.target.value)} />
+                <Input label={t('settings.phones')} value={phones} onChange={(e) => setPhones(e.target.value)} />
                 <div>
-                  <label className="text-xs font-medium text-muted">Address Lines (one per line)</label>
+                  <label className="text-xs font-medium text-muted">{t('settings.addressLines')}</label>
                   <textarea
                     rows={3}
                     value={address}
@@ -656,12 +656,12 @@ export function CompanySettingsPage() {
                   />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Input label="Bank Name" value={bankName} onChange={(e) => setBankName(e.target.value)} />
-                  <Input label="Bank Account" value={bankAccount} onChange={(e) => setBankAccount(e.target.value)} />
-                  <Input label="IFSC" value={bankIfsc} onChange={(e) => setBankIfsc(e.target.value)} />
+                  <Input label={t('settings.bankName')} value={bankName} onChange={(e) => setBankName(e.target.value)} />
+                  <Input label={t('settings.bankAccount')} value={bankAccount} onChange={(e) => setBankAccount(e.target.value)} />
+                  <Input label={t('settings.ifsc')} value={bankIfsc} onChange={(e) => setBankIfsc(e.target.value)} />
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-muted">Invoice Terms &amp; Conditions</label>
+                  <label className="text-xs font-medium text-muted">{t('settings.invoiceTerms')}</label>
                   <textarea
                     rows={2}
                     value={terms}
@@ -670,12 +670,12 @@ export function CompanySettingsPage() {
                   />
                 </div>
                 <div className="flex justify-end">
-                  <Button type="submit">Save Profile</Button>
+                  <Button type="submit">{t('settings.saveProfile')}</Button>
                 </div>
               </form>
             </Card>
 
-            <Card title="Configurable Behaviour">
+            <Card title={t('settings.configurableBehaviour')}>
               {settingsQ.data && (
                 <div className="space-y-4 text-sm">
                   <Select

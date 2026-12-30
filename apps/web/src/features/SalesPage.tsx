@@ -316,7 +316,7 @@ function SalesList({
         summary?: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
       }>(`/sales?${p}`);
     },
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 

@@ -298,9 +298,9 @@ export function AppShell({ me }: { me: MeDto }) {
           >
             {(
               [
-                { to: '/', label: 'Home', icon: Home, end: true, kbd: 'Alt+H' },
+                { to: '/', label: t('nav.home'), icon: Home, end: true, kbd: 'Alt+H' },
                 { to: '/sales', label: t('nav.sales'), icon: Receipt, kbd: 'Alt+1' },
-                { to: '/scan-sales', label: 'Scan Sales', icon: ScanBarcode, kbd: 'Alt+S' },
+                { to: '/scan-sales', label: t('nav.scanSales'), icon: ScanBarcode, kbd: 'Alt+S' },
                 { to: '/purchases', label: t('nav.purchases'), icon: ShoppingCart, kbd: 'Alt+2' },
                 { to: '/inventory', label: t('nav.inventory'), icon: Boxes, kbd: 'Alt+3' },
                 { to: '/production', label: t('nav.production'), icon: Factory, kbd: 'Alt+4' },
@@ -308,9 +308,9 @@ export function AppShell({ me }: { me: MeDto }) {
                 { to: '/ledgers', label: t('nav.ledgers'), icon: Users, kbd: 'Alt+6' },
                 { to: '/vouchers', label: t('nav.vouchers'), icon: BookOpen, kbd: 'Alt+7' },
                 { to: '/reports', label: t('nav.reports'), icon: BarChart3, kbd: 'Alt+8' },
-                { to: '/past-bills', label: 'Past Bills', icon: Archive, kbd: 'Alt+9' },
+                { to: '/past-bills', label: t('nav.pastBills'), icon: Archive, kbd: 'Alt+9' },
                 { to: '/reminders', label: t('nav.reminders'), icon: BellRing, kbd: 'Alt+0' },
-                { to: '/barcodes', label: 'Barcodes', icon: QrCode, kbd: 'Alt+B' },
+                { to: '/barcodes', label: t('nav.barcodes'), icon: QrCode, kbd: 'Alt+B' },
                 { to: '/more/company', label: t('nav.settings'), icon: Settings, kbd: 'Alt+-' },
               ] as const
             ).map((item) => {
@@ -459,7 +459,7 @@ export function AppShell({ me }: { me: MeDto }) {
                       searchRef.current?.blur();
                     }
                   }}
-                  placeholder="Search product code, product name, or party/company... (Ctrl + K)"
+                  placeholder={t('app.searchPlaceholder')}
                   className="w-full rounded-full border border-border bg-bg py-1.5 pl-8 pr-3 text-xs text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent"
                 />
                 {searchFocused && quickSearch.trim().length > 0 && (
@@ -561,7 +561,7 @@ export function AppShell({ me }: { me: MeDto }) {
                 className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-ink hover:bg-zebra"
               >
                 <Smartphone className="h-3.5 w-3.5 text-primary" />
-                <span className="hidden sm:inline">Mobile</span>
+                <span className="hidden sm:inline">{t('nav.mobile')}</span>
               </button>
               <button
                 type="button"
@@ -639,10 +639,10 @@ export function AppShell({ me }: { me: MeDto }) {
               <nav className="space-y-1">
                 {(
                   [
-                    { to: '/', label: 'Home', icon: Home, end: true },
-                    { to: '/mobile', label: 'Mobile View', icon: Smartphone },
+                    { to: '/', label: t('nav.home'), icon: Home, end: true },
+                    { to: '/mobile', label: t('nav.mobile'), icon: Smartphone },
                     { to: '/sales', label: t('nav.sales'), icon: Receipt },
-                    { to: '/scan-sales', label: 'Scan Sales', icon: ScanBarcode },
+                    { to: '/scan-sales', label: t('nav.scanSales'), icon: ScanBarcode },
                     { to: '/purchases', label: t('nav.purchases'), icon: ShoppingCart },
                     { to: '/inventory', label: t('nav.inventory'), icon: Boxes },
                     { to: '/production', label: t('nav.production'), icon: Factory },
@@ -650,9 +650,9 @@ export function AppShell({ me }: { me: MeDto }) {
                     { to: '/ledgers', label: t('nav.ledgers'), icon: Users },
                     { to: '/vouchers', label: t('nav.vouchers'), icon: BookOpen },
                     { to: '/reports', label: t('nav.reports'), icon: BarChart3 },
-                    { to: '/past-bills', label: 'Past Bills', icon: Archive },
+                    { to: '/past-bills', label: t('nav.pastBills'), icon: Archive },
                     { to: '/reminders', label: t('nav.reminders'), icon: BellRing },
-                    { to: '/barcodes', label: 'Barcodes', icon: QrCode },
+                    { to: '/barcodes', label: t('nav.barcodes'), icon: QrCode },
                     { to: '/more/company', label: t('nav.settings'), icon: Settings },
                   ] as const
                 ).map((item) => (

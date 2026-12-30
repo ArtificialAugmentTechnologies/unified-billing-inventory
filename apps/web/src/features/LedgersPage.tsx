@@ -51,7 +51,7 @@ export function LedgersPage({ initialNew = false }: { initialNew?: boolean }) {
       if (category) p.set('category', category);
       return apiFetch<{ items: LedgerDto[]; total: number }>(`/ledgers?${p}`);
     },
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 

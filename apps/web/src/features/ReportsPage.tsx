@@ -59,7 +59,7 @@ export function ReportsPage() {
   const q = useQuery({
     queryKey: ['report', reportType, from, to, partyId],
     queryFn: () => apiFetch<{ items: Record<string, string | number>[] }>(`/reports/${reportType}?${qsStr}`),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 

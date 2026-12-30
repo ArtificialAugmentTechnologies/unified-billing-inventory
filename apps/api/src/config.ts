@@ -23,8 +23,8 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  SESSION_IDLE_MINUTES: z.coerce.number().int().min(1).default(60),
-  SESSION_ABSOLUTE_HOURS: z.coerce.number().int().min(1).default(12),
+  SESSION_IDLE_MINUTES: z.coerce.number().int().min(1).default(525_600),
+  SESSION_ABSOLUTE_HOURS: z.coerce.number().int().min(1).default(8_760),
   LOCKOUT_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(5),
   LOCKOUT_MINUTES: z.coerce.number().int().min(1).default(15),
 

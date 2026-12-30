@@ -2,6 +2,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { calculateBill, Decimal, formatINR } from '@ubi/shared';
 import type { TaxMode } from '@ubi/shared';
 import { CheckCircle2, Minus, Plus, ScanBarcode, Trash2 } from 'lucide-react';
@@ -18,6 +19,7 @@ interface CartLine {
 }
 
 export function ScanSalesPage() {
+  const { t } = useTranslation();
   const nav = useNavigate();
   const qc = useQueryClient();
   const me = qc.getQueryData<MeDto>(['me']);
@@ -250,14 +252,14 @@ export function ScanSalesPage() {
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold text-ink">
             <ScanBarcode className="h-5 w-5 text-primary" />
-            Scan Sales
+            {t('scanSales.title')}
           </h1>
           <p className="text-xs text-muted">
-            Point your USB/Bluetooth barcode scanner here or type a product code and press Enter to bill instantly.
+            {t('scanSales.subtitle')}
           </p>
         </div>
         <Button variant="secondary" onClick={() => nav('/barcodes')}>
-          Generate Barcodes
+          {t('scanSales.generateBarcodes')}
         </Button>
       </div>
 
@@ -277,7 +279,7 @@ export function ScanSalesPage() {
               ref={scanRef}
               value={scanInput}
               onChange={(e) => setScanInput(e.target.value)}
-              placeholder="Scan barcode or type product code (e.g. FG-HONDA-002) and press Enter..."
+              placeholder={t('scanSales.scanPlaceholder')}
               className="w-full rounded-lg border-2 border-primary/40 bg-surface py-2.5 pl-10 pr-3 text-sm font-semibold outline-none focus:border-primary"
             />
           </div>
@@ -292,10 +294,10 @@ export function ScanSalesPage() {
 
       {/* Cart & Checkout */}
       <div className="grid flex-1 gap-4 lg:grid-cols-[1fr_340px] lg:items-stretch">
-        <Card title={`Scanned Cart (${cart.reduce((s, c) => s + c.qty, 0)} qty)`}>
+        <Card title={`${t('scanSales.scannedCart')} (${cart.reduce((s, c) => s + c.qty, 0)})`}>
           {cart.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted">
-              Cart is empty. Scan a product barcode above to begin billing.
+              {t('scanSales.emptyCart')}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -380,18 +382,18 @@ export function ScanSalesPage() {
           )}
         </Card>
 
-        <Card title="Checkout">
+        <Card title={t('scanSales.checkout')}>
           <div className="space-y-3">
             <PartySearchSelect
-              label="Customer Party"
+              label={t('scanSales.customerParty')}
               value={partyId}
               onChange={(id) => setPartyId(id)}
               options={customerLedgers.map((l) => ({ id: l.id, name: l.name, city: l.city }))}
-              placeholder="Search customer..."
+              placeholder={t('common.search')}
             />
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">Payment Mode</label>
+              <label className="mb-1 block text-xs font-medium text-muted">{t('scanSales.paymentMode')}</label>
               <div className="grid grid-cols-3 gap-1.5">
                 {(['CASH', 'CREDIT', 'SPLIT'] as const).map((m) => (
                   <button
@@ -404,7 +406,7 @@ export function ScanSalesPage() {
                         : 'border-border bg-surface text-muted hover:bg-zebra'
                     }`}
                   >
-                    {m}
+                    {m === 'CASH' ? t('scanSales.cash') : m === 'CREDIT' ? t('scanSales.credit') : t('scanSales.split')}
                   </button>
                 ))}
               </div>
@@ -435,24 +437,24 @@ export function ScanSalesPage() {
 
             <div className="space-y-1 rounded-lg border border-border bg-zebra/50 p-3 text-xs">
               <div className="flex justify-between">
-                <span className="text-muted">Taxable</span>
+                <span className="text-muted">{t('scanSales.taxable')}</span>
                 <span className="font-semibold tabular-nums">₹ {formatINR(calc.taxable)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted">GST</span>
+                <span className="text-muted">{t('scanSales.gst')}</span>
                 <span className="font-semibold tabular-nums">
                   ₹ {formatINR(new Decimal(calc.cgst).plus(calc.sgst).plus(calc.igst).toFixed(2))}
                 </span>
               </div>
               <div className="flex justify-between border-t border-border pt-1.5 text-base font-extrabold text-danger">
-                <span>Net Total</span>
+                <span>{t('scanSales.netTotal')}</span>
                 <span className="tabular-nums">₹ {formatINR(calc.total)}</span>
               </div>
             </div>
 
             {payMode !== 'SPLIT' && (
               <Input
-                label="Received (₹)"
+                label={t('scanSales.received')}
                 type="number"
                 step="0.01"
                 placeholder={payMode === 'CASH' ? calc.total : '0'}
@@ -461,14 +463,14 @@ export function ScanSalesPage() {
               />
             )}
             <div className="flex justify-between text-xs font-bold">
-              <span className="text-muted">Balance</span>
+              <span className="text-muted">{t('scanSales.balance')}</span>
               <span className={`tabular-nums ${Number(balance) > 0 ? 'text-danger' : 'text-success'}`}>
                 ₹ {formatINR(balance)}
               </span>
             </div>
 
             <Button className="w-full" disabled={saving || cart.length === 0} onClick={() => void saveSale()}>
-              {saving ? 'Saving…' : 'Complete & Save Sale'}
+              {saving ? t('common.saving') : t('scanSales.completeSale')}
             </Button>
           </div>
         </Card>

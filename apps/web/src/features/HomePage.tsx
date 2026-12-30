@@ -2,6 +2,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { formatDate } from '@ubi/shared';
 import {
   Archive,
@@ -22,6 +23,7 @@ import { apiFetch } from '../lib/api';
 import type { CompanyProfileDto, MeDto } from '../lib/types';
 
 export function HomePage() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const me = qc.getQueryData<MeDto>(['me']);
   const isBhagavathi = me?.selectedCompany === 'BHAGAVATHI';
@@ -212,7 +214,7 @@ export function HomePage() {
                     : 'bg-gradient-to-r from-[#28104F] via-[#572F95] to-[#B78D33] bg-clip-text text-transparent'
                 }`}
               >
-                Welcome Back
+                {t('home.welcomeBack')}
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 font-mono text-xs font-medium ${
@@ -279,7 +281,7 @@ export function HomePage() {
               }`}
             >
               <Plus className={`h-4 w-4 ${uiTheme === 'v1' ? 'text-[#23112B]' : 'text-accent'}`} />
-              <span>New Sales Bill</span>
+              <span>{t('home.newSalesBill')}</span>
               <ArrowRight className={`h-4 w-4 ${uiTheme === 'v1' ? 'text-[#23112B]' : 'text-accent'}`} />
             </Link>
             <Link
@@ -291,7 +293,7 @@ export function HomePage() {
               }`}
             >
               <BarChart3 className={`h-4 w-4 ${uiTheme === 'v1' ? 'text-[#E5B869]' : 'text-primary'}`} />
-              <span>Reports</span>
+              <span>{t('home.reports')}</span>
             </Link>
           </div>
         </div>
@@ -301,9 +303,9 @@ export function HomePage() {
       <div className="flex min-h-0 flex-[1.15] flex-col">
         <div className="mb-2 flex shrink-0 items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#28104F]">
-            {isBhagavathi ? 'Bhagavathi Quick Workspace' : 'Angalamman Quick Workspace'}
+            {isBhagavathi ? 'Bhagavathi' : 'Angalamman'} {t('home.quickWorkspace')}
           </h2>
-          <span className="font-mono text-[10.5px] font-medium text-muted">SELECT MODULE</span>
+          <span className="font-mono text-[10.5px] font-medium text-muted">{t('home.selectModule')}</span>
         </div>
         <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:grid-rows-2">
           {quickLinks.map((q, idx) => {

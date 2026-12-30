@@ -2,6 +2,8 @@
 // # Zero outer scroll on desktop, zero desktop redirects, Apple Liquid Glass UI, live Dashboard analytics.
 import React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { setUiLanguage } from '../i18n';
 import { formatDate, formatINR, PURCHASE_DOC_TYPES, SALES_DOC_TYPES, type CompanyCode } from '@ubi/shared';
 import {
   Archive,
@@ -619,6 +621,7 @@ function MobileWorkspace({
   onOpenSwitchCompany: () => void;
   onLogout: () => Promise<void>;
 }) {
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const [tab, setTab] = React.useState<MobileTab>('overview');
   const [dashPeriod, setDashPeriod] = React.useState<DashPeriod>('7d');
@@ -719,7 +722,7 @@ function MobileWorkspace({
     queryKey: ['dashboard-tiles', 'mobile', company, dashPeriod],
     queryFn: () => apiFetch<DashboardTilesDto>(`/dashboard/tiles?period=${dashPeriod}`),
     enabled: !!company && tab === 'overview',
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 
@@ -727,7 +730,7 @@ function MobileWorkspace({
     queryKey: ['stock-summary', 'mobile', company],
     queryFn: () => apiFetch<{ items: MobileStockRow[] }>('/stock/summary'),
     enabled: !!company && (tab === 'stock' || spotlightOpen),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 
@@ -766,7 +769,7 @@ function MobileWorkspace({
         quoteSummary?: { count: number; pendingCount: number; convertedCount: number; lostCount: number; totalValue: string };
       }>(`/sales?${billsQs}`),
     enabled: !!company && tab === 'bills' && (billsSubTab === 'SALES' || billsSubTab === 'QUOTES'),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 
@@ -779,7 +782,7 @@ function MobileWorkspace({
         summary?: { totalNet: string; totalOutstanding: string; totalCredit: string; totalCash: string };
       }>(`/purchases?${billsQs}`),
     enabled: !!company && tab === 'bills' && billsSubTab === 'PURCHASES',
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 
@@ -787,7 +790,7 @@ function MobileWorkspace({
     queryKey: ['ledgers', 'mobile-all', company],
     queryFn: () => apiFetch<{ items: LedgerDto[] }>('/ledgers?pageSize=500'),
     enabled: !!company && (tab === 'parties' || tab === 'bills' || spotlightOpen),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 
@@ -1075,22 +1078,22 @@ function MobileWorkspace({
             <div className="grid grid-cols-2 gap-1.5">
               {[
                 {
-                  label: 'Total Sales',
+                  label: t('mobile.totalSales'),
                   value: `₹ ${formatINR(d?.totalSales ?? '0', 0)}`,
                   valueColor: isLightKpi ? 'text-[#23112B]' : 'text-[#F6E082]',
                 },
                 {
-                  label: 'Purchases',
+                  label: t('mobile.purchases'),
                   value: `₹ ${formatINR(d?.totalPurchases ?? '0', 0)}`,
                   valueColor: isLightKpi ? 'text-emerald-700' : 'text-emerald-300',
                 },
                 {
-                  label: 'Pending Due',
+                  label: t('mobile.pendingDue'),
                   value: `₹ ${formatINR(d?.receivables ?? '0', 0)}`,
                   valueColor: isLightKpi ? 'text-rose-700' : 'text-rose-300',
                 },
                 {
-                  label: 'Inventory Value',
+                  label: t('mobile.inventoryValue'),
                   value: `₹ ${formatINR(d?.inventoryValue ?? '0', 0)}`,
                   sub: `Today: ${d?.todayTransactions ?? 0} txns`,
                   valueColor: isLightKpi ? 'text-[#6D28D9]' : 'text-white',
@@ -1133,7 +1136,7 @@ function MobileWorkspace({
               style={{ animationDelay: '180ms' }}
             >
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-extrabold">Stock Health</span>
+                <span className="text-[11px] font-extrabold">{t('mobile.stockHealth')}</span>
                 <span className="font-mono text-[9.5px] font-semibold text-[#5E4B75]">{stockOv.total} SKUs</span>
               </div>
               <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-200">
@@ -1144,9 +1147,9 @@ function MobileWorkspace({
               <div className="mt-2 grid grid-cols-3 gap-1.5">
                 {(
                   [
-                    { f: 'IN' as StockFilter, label: 'In Stock', count: stockOv.inStock, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-                    { f: 'LOW' as StockFilter, label: 'Low', count: stockOv.lowStock, cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-                    { f: 'OUT' as StockFilter, label: 'Out', count: stockOv.outOfStock, cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+                    { f: 'IN' as StockFilter, label: t('mobile.inStock'), count: stockOv.inStock, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+                    { f: 'LOW' as StockFilter, label: t('mobile.low'), count: stockOv.lowStock, cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+                    { f: 'OUT' as StockFilter, label: t('mobile.out'), count: stockOv.outOfStock, cls: 'bg-rose-50 text-rose-700 border-rose-200' },
                   ] as const
                 ).map((b) => (
                   <button
@@ -1169,7 +1172,7 @@ function MobileWorkspace({
             <div className="grid grid-cols-2 gap-1.5">
               {[
                 {
-                  label: 'New Sale',
+                  label: t('mobile.newSale'),
                   sub: 'GST / Order',
                   action: () => {
                     setEditingSaleBillId(null);
@@ -1178,7 +1181,7 @@ function MobileWorkspace({
                   icon: Plus,
                 },
                 {
-                  label: 'Purchase',
+                  label: t('mobile.purchase'),
                   sub: 'Bills & PO',
                   action: () => {
                     setEditingPurchaseBillId(null);
@@ -1187,20 +1190,20 @@ function MobileWorkspace({
                   icon: ShoppingCart,
                 },
                 {
-                  label: 'Add Product',
+                  label: t('mobile.addProduct'),
                   sub: 'Catalog & SKU',
                   action: () => setProductSheet({ open: true, itemId: null }),
                   icon: Boxes,
                 },
                 {
-                  label: 'Vouchers',
+                  label: t('mobile.vouchers'),
                   sub: 'Ageing & Pay',
                   action: () => setVouchersOpen(true),
                   icon: Receipt,
                 },
-                { label: 'Reports', sub: 'PDF & Excel', action: () => setReportsOpen(true), icon: BarChart3 },
+                { label: t('mobile.reports'), sub: 'PDF & Excel', action: () => setReportsOpen(true), icon: BarChart3 },
                 {
-                  label: 'FY Archive',
+                  label: t('mobile.fyArchive'),
                   sub: 'Past Bills',
                   action: () => {
                     setBillsSubTab('ARCHIVE');
@@ -1230,7 +1233,7 @@ function MobileWorkspace({
             {/* Top Customers & Recent Activity */}
             {(d?.topCustomers?.length ?? 0) > 0 && (
               <div className="mobile-card-in rounded-2xl border border-white/40 bg-white/95 p-2.5 text-[#23112B] shadow-md" style={{ animationDelay: '340ms' }}>
-                <div className="mb-1.5 text-[11px] font-extrabold">Top Customers</div>
+                <div className="mb-1.5 text-[11px] font-extrabold">{t('mobile.topCustomers')}</div>
                 <div className="space-y-1.5">
                   {d!.topCustomers.slice(0, 4).map((c, idx) => (
                     <div key={c.name} className="flex items-center justify-between gap-2 text-[10.5px]">
@@ -1249,7 +1252,7 @@ function MobileWorkspace({
 
             {(d?.recentTransactions?.length ?? 0) > 0 && (
               <div className="rounded-2xl border border-white/40 bg-white/90 p-3 text-[#23112B] shadow-md">
-                <div className="mb-2 text-[11px] font-extrabold">Recent Activity</div>
+                <div className="mb-2 text-[11px] font-extrabold">{t('mobile.recentActivity')}</div>
                 <div className="divide-y divide-[#E8DDF2]">
                   {d!.recentTransactions.slice(0, 5).map((tx) => (
                     <button
@@ -1933,7 +1936,7 @@ function MobileWorkspace({
                 style={{ color: active ? tm.dockActiveText : tm.dockInactiveText }}
               >
                 <item.icon className="h-3.5 w-3.5" />
-                {item.label}
+                {t(`mobile.${item.id}`)}
               </button>
             );
           })}
@@ -2491,6 +2494,48 @@ function MobileWorkspace({
               </button>
             </div>
 
+            {/* Language Switcher (English / Tamil — UI only, DB stays English!) */}
+            <div className="mb-4">
+              <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-widest opacity-70">
+                {t('mobile.language')}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { code: 'en' as const, label: 'English' },
+                    { code: 'ta' as const, label: 'தமிழ் (Tamil)' },
+                  ] as const
+                ).map((lng) => {
+                  const active = (i18n.language === 'ta' ? 'ta' : 'en') === lng.code;
+                  return (
+                    <button
+                      key={lng.code}
+                      type="button"
+                      onClick={() => {
+                        setUiLanguage(lng.code);
+                        void apiFetch('/settings', {
+                          method: 'PUT',
+                          body: JSON.stringify({ uiLanguage: lng.code }),
+                        }).catch(() => null);
+                      }}
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition cursor-pointer ${
+                        active
+                          ? uiTheme === 'v2'
+                            ? 'border-[#86198F] bg-[#6D28D9] text-white'
+                            : 'border-[#E1C07B] bg-[#E1C07B] text-[#28104F]'
+                          : uiTheme === 'v2'
+                            ? 'border-[#D8CBE5] bg-white/80 text-[#23112B]'
+                            : 'border-white/15 bg-white/8 text-white'
+                      }`}
+                    >
+                      {active && <Check className="h-3.5 w-3.5" />}
+                      <span>{lng.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="mb-4">
               <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-widest opacity-70">
                 Color Theme
@@ -2572,7 +2617,7 @@ function MobileWorkspace({
                 }`}
               >
                 <span className="inline-flex items-center gap-2">
-                  <RefreshCw className={`h-4 w-4 ${uiTheme === 'v2' ? 'text-[#86198F]' : 'text-[#E1C07B]'}`} /> Switch Company
+                  <RefreshCw className={`h-4 w-4 ${uiTheme === 'v2' ? 'text-[#86198F]' : 'text-[#E1C07B]'}`} /> {t('mobile.switchCompany')}
                 </span>
                 <ChevronRight className="h-4 w-4 opacity-60" />
               </button>
@@ -2590,7 +2635,7 @@ function MobileWorkspace({
                 }`}
               >
                 <span className="inline-flex items-center gap-2">
-                  <LogOut className="h-4 w-4" /> Sign Out
+                  <LogOut className="h-4 w-4" /> {t('mobile.signOut')}
                 </span>
                 <ChevronRight className="h-4 w-4 opacity-60" />
               </button>
