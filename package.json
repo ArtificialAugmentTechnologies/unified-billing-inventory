@@ -13,8 +13,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "db:setup": "pnpm --filter @ubi/api exec tsx ../../scripts/db-setup.ts",
-    "verify-db": "pnpm --filter @ubi/api exec tsx ../../scripts/verify-db.ts"
+    "db:setup": "pnpm --filter @ubi/api exec tsx ../scripts/db-setup.ts",
+    "verify-db": "pnpm --filter @ubi/api exec tsx ../scripts/verify-db.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

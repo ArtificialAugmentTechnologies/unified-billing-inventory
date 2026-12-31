@@ -1,12 +1,12 @@
 import 'dotenv/config';
-import { DbRegistry } from '../apps/api/src/db';
-import type { CompanyDb } from '../apps/api/src/db';
-import { loadEnv } from '../apps/api/src/config';
+import { DbRegistry } from '../backend/src/db';
+import type { CompanyDb } from '../backend/src/db';
+import { loadEnv } from '../backend/src/config';
 import { billInputSchema, itemInputSchema, ledgerInputSchema } from '@ubi/shared';
 import type { CompanyCode } from '@ubi/shared';
-import { saveLedger } from '../apps/api/src/modules/ledgers';
-import { saveItem } from '../apps/api/src/modules/items';
-import { saveBill } from '../apps/api/src/services/billService';
+import { saveLedger } from '../backend/src/modules/ledgers';
+import { saveItem } from '../backend/src/modules/items';
+import { saveBill } from '../backend/src/services/billService';
 
 interface RichLedgerSpec {
   name: string;

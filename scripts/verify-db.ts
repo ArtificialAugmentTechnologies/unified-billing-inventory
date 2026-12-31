@@ -1,7 +1,7 @@
 import { COMPANY_CODES } from '@ubi/shared';
-import { env } from '../apps/api/src/config';
-import { DbRegistry } from '../apps/api/src/db';
-import { allocateNumber } from '../apps/api/src/services/numbering';
+import { env } from '../backend/src/config';
+import { DbRegistry } from '../backend/src/db';
+import { allocateNumber } from '../backend/src/services/numbering';
 
 async function main(): Promise<void> {
   const e = env();

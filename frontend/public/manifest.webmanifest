@@ -1,0 +1,28 @@
+{
+  "name": "Unified Billing & Inventory",
+  "short_name": "UBI ERP",
+  "description": "Billing, Inventory, Barcode & GST ERP for Sri Angalamman Fittings and Sri Bhagavathi Fittings",
+  "start_url": "/mobile",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#28104F",
+  "theme_color": "#28104F",
+  "icons": [
+    {
+      "src": "/sbf-logo-print.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/sbf-logo-print.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/sbf-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

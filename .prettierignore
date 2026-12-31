@@ -3,5 +3,5 @@ dist
 coverage
 pnpm-lock.yaml
 *.pdf
-apps/api/prisma/migrations
-apps/api/src/generated
+backend/prisma/migrations
+backend/src/generated

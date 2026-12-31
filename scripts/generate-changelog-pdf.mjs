@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
 const require = createRequire(import.meta.url);
-const puppeteer = require('../apps/api/node_modules/puppeteer-core');
+const puppeteer = require('../backend/node_modules/puppeteer-core');
 
 const ROOT = process.cwd();
 const MD_PATH = resolve(ROOT, 'docs/CHANGE_LOG.md');

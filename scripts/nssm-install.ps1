@@ -2,7 +2,7 @@
 # Run as Administrator in PowerShell.
 param(
   [string]$ServiceName = "UBI-Server",
-  [string]$AppDir = "E:\unified-billing-inventory\apps\api",
+  [string]$AppDir = "E:\unified-billing-inventory\backend",
   [string]$NodePath = (Get-Command node).Source
 )
 
